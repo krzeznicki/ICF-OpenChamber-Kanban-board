@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - **Blockers across features**: a local task (a feature or a ticket) can be blocked by any other local task, in any feature, and a feature can be blocked too. A blocker in the same feature stays a bare number in the file (`Blocked by: 02`); one elsewhere is written as its full id (`Blocked by: .scratch/other/issues/03-x.md`). A ticket and its own feature cannot block each other, and a cycle across features is refused. Blockers never cross sources: a local task and a GitHub issue cannot block each other.
   - Dropping a task on **Ready** while a blocker is open asks first, with the blockers as links, and **Move anyway** moves it. Dropping it on **In Progress** asks the same way: each blocker opens its card, and **Move anyway** starts the agent. Other starts refuse a waiting task (detail buttons, bulk).
