@@ -389,10 +389,14 @@ const showSettings = (): void => {
       onSources: async (change) => {
         if (p === null) return null;
         try {
-          const next = await changeSource(createApi(host, p.directory), change, async (message) =>
-            (await askChoice('Replace the edited tracker instructions?', message, [
-              { id: 'replace', label: 'Replace', variant: 'destructive' },
-            ])) === 'replace',
+          const next = await changeSource(
+            createApi(host, p.directory),
+            change,
+            async (message) =>
+              (await askChoice('Replace the edited tracker instructions?', message, [
+                { id: 'replace', label: 'Replace', variant: 'destructive' },
+              ])) === 'replace',
+            (message) => void host.toast({ kind: 'info', message, persistent: true }).catch(() => {}),
           );
           if (next !== null && project()?.id === p.id) void load();
           return next;

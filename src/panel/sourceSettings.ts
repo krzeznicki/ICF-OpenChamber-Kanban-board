@@ -18,21 +18,31 @@ export const sourcesView = (config: ProjectConfig): { rows: SourceRow[]; addable
   addable: config.known.filter((k) => !config.sources.some((s) => s.id === k.id)).map((k) => ({ id: k.id, label: k.label })),
 });
 
-/** What /config/sources answers: the new config, or a question when the change would drop hand edits. */
-export type SourcesAnswer = { config: ProjectConfig } | { confirm: string };
+/**
+ * What /config/sources answers: the new config (with a warning when a primary change kept sections
+ * added by hand, which may still describe the old tracker), or a question when the change would drop
+ * hand edits.
+ */
+export type SourcesAnswer = { config: ProjectConfig; warning?: string } | { confirm: string };
 
 /**
  * Sends `change`. When the service asks to confirm (a primary template edited by hand), `ask` shows
- * the message; yes sends it again with force. Null: the user said no, nothing changed.
+ * the message; yes sends it again with force. A warning in the answer goes to `warn`. Null: the user
+ * said no, nothing changed.
  */
 export const changeSource = async (
   service: { changeSources: (change: SourceChange, force: boolean) => Promise<SourcesAnswer> },
   change: SourceChange,
   ask: (message: string) => Promise<boolean>,
+  warn: (message: string) => void = () => {},
 ): Promise<ProjectConfig | null> => {
+  const done = (answer: SourcesAnswer): ProjectConfig | null => {
+    if (!('config' in answer)) return null;
+    if (answer.warning !== undefined) warn(answer.warning);
+    return answer.config;
+  };
   const first = await service.changeSources(change, false);
-  if ('config' in first) return first.config;
+  if ('config' in first) return done(first);
   if (!(await ask(first.confirm))) return null;
-  const forced = await service.changeSources(change, true);
-  return 'config' in forced ? forced.config : null;
+  return done(await service.changeSources(change, true));
 };

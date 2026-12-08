@@ -5225,12 +5225,17 @@ ${ref}`,
     }),
     addable: config2.known.filter((k) => !config2.sources.some((s) => s.id === k.id)).map((k) => ({ id: k.id, label: k.label }))
   });
-  var changeSource = async (service, change, ask) => {
+  var changeSource = async (service, change, ask, warn = () => {
+  }) => {
+    const done = (answer) => {
+      if (!("config" in answer)) return null;
+      if (answer.warning !== void 0) warn(answer.warning);
+      return answer.config;
+    };
     const first = await service.changeSources(change, false);
-    if ("config" in first) return first.config;
+    if ("config" in first) return done(first);
     if (!await ask(first.confirm)) return null;
-    const forced = await service.changeSources(change, true);
-    return "config" in forced ? forced.config : null;
+    return done(await service.changeSources(change, true));
   };
 
   // src/panel/ui/startTarget.ts
@@ -17160,7 +17165,9 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
               change,
               async (message2) => await askChoice("Replace the edited tracker instructions?", message2, [
                 { id: "replace", label: "Replace", variant: "destructive" }
-              ]) === "replace"
+              ]) === "replace",
+              (message2) => void host.toast({ kind: "info", message: message2, persistent: true }).catch(() => {
+              })
             );
             if (next2 !== null && project()?.id === p.id) void load();
             return next2;

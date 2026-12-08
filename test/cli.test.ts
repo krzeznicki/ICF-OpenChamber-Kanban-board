@@ -507,6 +507,22 @@ test('init --primary over a hand-edited template exits 4 and names --force; --fo
   assert.equal(await readFile(join(root, 'docs/agents/issue-tracker.md'), 'utf8'), withAdditionalSources(TEMPLATES.github, ['local']));
 });
 
+test('init --primary names the sections added by hand it kept and warns that they may describe the old tracker', async (t) => {
+  const root = await tmp(t);
+  await mkdir(join(root, 'docs/agents'), { recursive: true });
+  const text = `${TEMPLATES.github}\n## Lifecycle and handoff\n\nClaim with gh.\n`;
+  await writeFile(join(root, 'docs/agents/issue-tracker.md'), text);
+  const r = await run(['init', '--primary', 'local'], root);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, 'Sources: local (primary), github (docs/agents/issue-tracker.md)\n');
+  assert.match(r.err, /^task-board: warning: .*"Lifecycle and handoff".*may still describe github.*review/);
+
+  await writeFile(join(root, 'docs/agents/issue-tracker.md'), text);
+  const j = await run(['init', '--primary', 'local', '--json'], root);
+  assert.equal(j.code, 0, j.err);
+  assert.deepEqual(json(j), { primary: 'local', sources: ['local', 'github'], keptSections: ['Lifecycle and handoff'] });
+});
+
 test('init usage: a tracker or exactly one of --add/--remove/--primary', async (t) => {
   const root = await tmp(t);
   await writeConfig(root, 'local');

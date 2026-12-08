@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed: changing the primary source (`task-board init --primary`, Settings → Sources) over a hand-extended `docs/agents/issue-tracker.md` left the old tracker's instructions in it. The old template was taken to end at the first heading it did not have, so its own sections further down (for example "When a skill says \"publish to the issue tracker\"" and "Wayfinding operations") stayed below the new template, twice over, and agents got two contradicting sets of rules. Now every section titled as one of the old template's goes, wherever it stands, and each template section appears once, from the new template. Sections added by hand (titles the old template lacks) are kept and named: `init --primary` warns on stderr and adds `keptSections` to `--json`; Settings → Sources lists them in the question about an edited template and in a warning after the change, since they may still describe the old tracker. The edited-template message now says what goes and what stays. `## Additional sources` and notes in it are kept as before.
+
 ## 1.0.0
 
 - First public release: the repository is public and the board installs from its git URL (`https://github.com/krzeznicki/ICF-OpenChamber-Kanban-board`).
