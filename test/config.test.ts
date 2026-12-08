@@ -424,6 +424,14 @@ test('an old template section repeated by hand further down counts as an edit an
   assert.equal(titles(out).filter((x) => x === 'Wayfinding operations').length, 1);
 });
 
+test('the first heading names the tracker and goes with the old template even when its title was edited', async (t) => {
+  const edited = TEMPLATES.local.replace('# Issue tracker: Local Markdown', '# Issue tracker: Local Markdown (ours)');
+  const root = await repo(t, { 'issue-tracker.md': `${edited}\n## Our notes\n\nMine.\n` });
+  const config = await changeSources(root, { primary: 'github' }, { force: true });
+  assert.deepEqual(config.keptSections, ['Our notes']);
+  assert.doesNotMatch(await trackerFile(root), /Local Markdown/);
+});
+
 test('a # line inside a code fence of a hand-added section is not a section', async (t) => {
   const text = `${TEMPLATES.local}\n## Setup\n\n\`\`\`sh\n# Issue tracker: Local Markdown\nnpm ci\n\`\`\`\n`;
   const root = await repo(t, { 'issue-tracker.md': text });

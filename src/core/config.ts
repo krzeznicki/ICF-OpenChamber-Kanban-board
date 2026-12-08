@@ -306,8 +306,11 @@ const changedText = (text: string, config: ProjectConfig, change: SourceChange, 
   const base = assemble(before, after, [], '');
   const old = TEMPLATES[config.primary];
   const own = new Set(sections(old).flatMap((s) => (s.title === null ? [] : [s.title])));
-  // Text before the first heading goes with the template, as the heading names the tracker.
-  const kept = sections(base).filter((s) => s.title !== null && !own.has(s.title));
+  // The first heading names the tracker (readConfig reads it), so it and any text before it go with
+  // the old template even when edited.
+  const kept = sections(base)
+    .slice(2)
+    .filter((s) => !own.has(s.title!));
   const keptSections = kept.map((s) => s.title!);
   const pristine = base.startsWith(old) && sections(base.slice(old.length)).every((s) => s.title === null || !own.has(s.title));
   if (!pristine && !force) throw new EditedTemplateError(config.primary, keptSections);
