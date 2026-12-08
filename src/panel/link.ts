@@ -120,7 +120,7 @@ export const unlinkConfirm = (tracker: SourceId, child: Task, parentTitle: strin
   title: `Remove “${child.title}” from “${parentTitle}”?`,
   body:
     tracker === 'local'
-      ? `${child.id} moves out into its own feature (spec.md): it gets a new id, its own blockers are dropped, and tasks it blocks now wait for the new id.`
+      ? `${child.id} moves out into its own feature (spec.md): it gets a new id; it keeps its blockers, and tasks it blocks now wait for the new id.`
       : `${child.id} stops being a sub-task; the issue keeps its number.`,
 });
 
@@ -129,6 +129,6 @@ export const linkConfirm = (tracker: SourceId, child: Task, parent: Task): { tit
   title: `Make “${child.title}” a sub-task of “${parent.title}”?`,
   body:
     tracker === 'local'
-      ? `${child.id} moves into the feature ${parent.id} as its next ticket: it gets a new id, its own blockers are dropped, and tasks it blocks now wait for the new id.`
+      ? `${child.id} moves into the feature ${parent.id} as its next ticket: it gets a new id; it keeps its blockers, and tasks it blocks now wait for the new id.`
       : `${child.id} becomes a sub-task of ${parent.id}, replacing its current parent if it has one.`,
 });

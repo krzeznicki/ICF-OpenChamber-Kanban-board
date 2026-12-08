@@ -408,15 +408,15 @@ export const createEditor = (deps: EditorDeps) => {
     void runShown(task.id, closingStates(task, deps.tasks(), withChildren), (api) => api.close(task.id, withChildren));
   };
 
-  /**
-   * Makes one move. Resolves once everything the user is asked (close with sub-tasks, the start
-   * form) is answered and a start is launched or queued; a write runs on in the background.
-   */
   /** A dialog's answer `open:<id>`: the task whose card the user asked to see (a blocker). */
   const openAnswer = (answer: string | null): void => {
     if (answer !== null && answer.startsWith('open:')) showDetail(answer.slice('open:'.length));
   };
 
+  /**
+   * Makes one move. Resolves once everything the user is asked (close with sub-tasks, the start
+   * form) is answered and a start is launched or queued; a write runs on in the background.
+   */
   const apply = async (task: Task, from: Column, move: Move): Promise<void> => {
     switch (move.kind) {
       case 'none':

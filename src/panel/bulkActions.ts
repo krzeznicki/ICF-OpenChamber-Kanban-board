@@ -84,7 +84,7 @@ export const previewAction = (action: BulkAction, tasks: readonly Task[], select
           visited.add(p);
         }
       }
-      if (action.kind === 'blocker' && task.source === 'local' && (task.kind !== 'ticket' || target.kind !== 'ticket' || task.parentId !== target.parentId)) return 'Local blockers must be tickets in the same feature.';
+      if (action.kind === 'blocker' && (task.parentId === target.id || target.parentId === task.id)) return 'A task and its own parent cannot block each other.';
     }
     return null;
   };

@@ -837,14 +837,14 @@ var setTitle = (text, title, keepNumber) => {
   lines[i] = `# ${prefix}${title.trim()}` + (lines[i].endsWith("\r") ? "\r" : "");
   return lines.join("\n");
 };
-var specFromIssue = (text, title) => {
+var specFromIssue = (text, title, keepBlockedBy = false) => {
   const lines = splitLines(text);
   const i = headingIndex(lines);
   const heading = `# ${title.trim()}`;
   if (i < 0) lines.unshift(heading, "");
   else lines[i] = heading + (lines[i].endsWith("\r") ? "\r" : "");
   const blocked = headerFields(lines).find((f) => f.field === "Blocked by");
-  if (blocked !== void 0) {
+  if (blocked !== void 0 && !keepBlockedBy) {
     const blank = (k) => k >= 0 && k < lines.length && content(lines[k]).trim() === "";
     const from = blocked.index;
     lines.splice(from, blank(from + 1) && blank(from - 1) ? 2 : 1);
@@ -1276,7 +1276,8 @@ var createLocalTracker = (root) => {
     }
     const text = task.body === "" ? `# ${task.title}
 ` : task.body;
-    const newId = await writeNextTicket(to.feature, task.title, patchLine(text, "Blocked by", blockersValue([])));
+    const kept = task.blockedBy.filter((b) => b !== parentId).map((b) => tokenOf(to.feature, b));
+    const newId = await writeNextTicket(to.feature, task.title, patchLine(text, "Blocked by", blockersValue(kept)));
     await repoint(task.id, newId);
     await unlinkIfThere(abs(task.id));
     if (ref.kind === "parent") {
@@ -1317,9 +1318,11 @@ var createLocalTracker = (root) => {
     const ref = parseId(id);
     if (ref.kind === "parent") throw new TrackerError("INVALID", `${id} is a feature; it has no parent to remove`);
     const task = await get(id);
-    let text = specFromIssue(task.body, task.title);
-    if (task.claimed) text = patchLine(text, "Status", "ready-for-agent");
     const feature = await newFeature(task.title);
+    const keep = task.blockedBy.length > 0;
+    let text = specFromIssue(task.body, task.title, keep);
+    if (keep) text = patchLine(text, "Blocked by", blockersValue(task.blockedBy.map((b) => tokenOf(feature, b))));
+    if (task.claimed) text = patchLine(text, "Status", "ready-for-agent");
     await writeFile2(abs(specId(feature)), text, { flag: "wx" });
     await repoint(task.id, specId(feature));
     await unlinkIfThere(abs(task.id));
@@ -1364,6 +1367,7 @@ var createLocalTracker = (root) => {
       const blocker = await get(blockerId);
       if (task.id === blocker.id) throw new TrackerError("INVALID", "A task cannot block itself");
       if (task.parentId === blocker.id) throw new TrackerError("INVALID", "A sub-task cannot be blocked by its parent");
+      if (blocker.parentId === task.id) throw new TrackerError("INVALID", "A feature cannot be blocked by its own sub-task");
       const seen = /* @__PURE__ */ new Set();
       const visit = async (at) => {
         if (at === task.id) throw new TrackerError("INVALID", "This dependency would create a cycle");

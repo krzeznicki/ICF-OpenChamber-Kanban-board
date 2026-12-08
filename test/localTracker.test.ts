@@ -263,7 +263,7 @@ const other = async (root: string): Promise<{ spec: string; a: string; b: string
   return { spec, a, b };
 };
 
-test('setParent moves a ticket into another feature with its next number, renumbered and without blockers', async (t) => {
+test('setParent moves a ticket into another feature with its next number, renumbered, keeping its blockers by full id', async (t) => {
   const root = await repo(t);
   const o = await other(root);
   const tracker = createLocalTracker(root);
@@ -273,10 +273,10 @@ test('setParent moves a ticket into another feature with its next number, renumb
   assert.equal(moved.title, 'Second');
   assert.equal(moved.state, 'needs-info');
   assert.equal(moved.type, 'bug');
-  assert.deepEqual(moved.blockedBy, []); // 01 and 07 pointed at example-feature's tickets
+  assert.deepEqual(moved.blockedBy, [T1]); // 01 is now named by its path; 07 had no file and goes
   assert.equal(
     await readFile(join(root, moved.id), 'utf8'),
-    '# 03: Second\n\nDo it.\n\n**Blocked by:** None (can start immediately)\n\n**Type:** bug\n\n**Status:** needs-info\n',
+    `# 03: Second\n\nDo it.\n\n**Blocked by:** ${T1}\n\n**Type:** bug\n\n**Status:** needs-info\n`,
   );
   assert.equal(existsSync(join(root, T2)), false);
   assert.deepEqual((await tracker.list()).map((x) => x.id), [SPEC, T1, o.spec, o.a, o.b, moved.id]);
@@ -423,7 +423,7 @@ test('remove refuses a feature whose folder holds other files, before deleting a
   await rejectsWith(tracker.remove('.scratch/example-feature/issues/09-none.md', { withChildren: false }), 'NOT_FOUND');
 });
 
-test('removeParent moves a ticket out into its own feature (spec.md), without its number and blockers', async (t) => {
+test('removeParent moves a ticket out into its own feature (spec.md), without its number, keeping its blockers by full id', async (t) => {
   const root = await repo(t);
   const tracker = createLocalTracker(root);
   const alone = await tracker.removeParent(T2);
@@ -433,9 +433,10 @@ test('removeParent moves a ticket out into its own feature (spec.md), without it
   assert.equal(alone.title, 'Second');
   assert.equal(alone.state, 'needs-info');
   assert.equal(alone.type, 'bug');
+  assert.deepEqual(alone.blockedBy, [T1]);
   assert.equal(
     await readFile(join(root, alone.id), 'utf8'),
-    '# Second\n\nDo it.\n\n**Type:** bug\n\n**Status:** needs-info\n',
+    `# Second\n\nDo it.\n\n**Blocked by:** ${T1}\n\n**Type:** bug\n\n**Status:** needs-info\n`,
   );
   assert.equal(existsSync(join(root, T2)), false);
   assert.deepEqual((await tracker.list()).map((x) => x.id), [SPEC, T1, alone.id]);
@@ -540,4 +541,22 @@ test('removeParent of a feature\'s last ticket removes the emptied issues/ folde
   await tracker.removeParent(T2);
   assert.equal(existsSync(join(root, '.scratch/example-feature/issues')), false);
   assert.equal(existsSync(join(root, SPEC)), true);
+});
+
+test('setParent into the feature of a blocker writes it as a number; a blocker that becomes the parent is dropped', async (t) => {
+  const root = await repo(t);
+  const F = await far(root);
+  const tracker = createLocalTracker(root);
+  await tracker.addBlocker(F, T1);
+  await tracker.addBlocker(F, SPEC);
+  const moved = await tracker.setParent(F, SPEC);
+  assert.deepEqual(moved.blockedBy, [T1]); // SPEC is its parent now: a sub-task is never blocked by it
+  assert.match(moved.body, /\*\*Blocked by:\*\* 01\n/);
+});
+
+test('addBlocker refuses a feature blocked by its own ticket, as well as a ticket blocked by its feature', async (t) => {
+  const root = await repo(t);
+  const tracker = createLocalTracker(root);
+  await rejectsWith(tracker.addBlocker(SPEC, T1), 'INVALID', /own sub-task/);
+  await rejectsWith(tracker.addBlocker(T1, SPEC), 'INVALID', /its parent/);
 });

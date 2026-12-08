@@ -3269,11 +3269,11 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var unlinkConfirm = (tracker, child, parentTitle) => ({
     title: `Remove \u201C${child.title}\u201D from \u201C${parentTitle}\u201D?`,
-    body: tracker === "local" ? `${child.id} moves out into its own feature (spec.md): it gets a new id, its own blockers are dropped, and tasks it blocks now wait for the new id.` : `${child.id} stops being a sub-task; the issue keeps its number.`
+    body: tracker === "local" ? `${child.id} moves out into its own feature (spec.md): it gets a new id; it keeps its blockers, and tasks it blocks now wait for the new id.` : `${child.id} stops being a sub-task; the issue keeps its number.`
   });
   var linkConfirm = (tracker, child, parent) => ({
     title: `Make \u201C${child.title}\u201D a sub-task of \u201C${parent.title}\u201D?`,
-    body: tracker === "local" ? `${child.id} moves into the feature ${parent.id} as its next ticket: it gets a new id, its own blockers are dropped, and tasks it blocks now wait for the new id.` : `${child.id} becomes a sub-task of ${parent.id}, replacing its current parent if it has one.`
+    body: tracker === "local" ? `${child.id} moves into the feature ${parent.id} as its next ticket: it gets a new id; it keeps its blockers, and tasks it blocks now wait for the new id.` : `${child.id} becomes a sub-task of ${parent.id}, replacing its current parent if it has one.`
   });
 
   // src/panel/addTask.ts
@@ -15987,7 +15987,7 @@ ${listKey(projects)}`;
             visited.add(p);
           }
         }
-        if (action.kind === "blocker" && task.source === "local" && (task.kind !== "ticket" || target.kind !== "ticket" || task.parentId !== target.parentId)) return "Local blockers must be tickets in the same feature.";
+        if (action.kind === "blocker" && (task.parentId === target.id || target.parentId === task.id)) return "A task and its own parent cannot block each other.";
       }
       return null;
     };

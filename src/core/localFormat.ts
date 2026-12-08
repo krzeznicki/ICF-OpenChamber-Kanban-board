@@ -236,17 +236,17 @@ export const setTitle = (text: string, title: string, keepNumber: boolean): stri
 };
 
 /**
- * A ticket's text as a feature's spec.md: heading `# <title>` (no number) and no `Blocked by`
- * line, since a spec has no blockers. One blank line next to the dropped line goes with it.
+ * A ticket's text as a feature's spec.md: heading `# <title>` (no number). Its `Blocked by` line
+ * is dropped (with one blank line next to it) unless `keepBlockedBy`: the caller rewrites it then.
  */
-export const specFromIssue = (text: string, title: string): string => {
+export const specFromIssue = (text: string, title: string, keepBlockedBy = false): string => {
   const lines = splitLines(text);
   const i = headingIndex(lines);
   const heading = `# ${title.trim()}`;
   if (i < 0) lines.unshift(heading, '');
   else lines[i] = heading + (lines[i]!.endsWith('\r') ? '\r' : '');
   const blocked = headerFields(lines).find((f) => f.field === 'Blocked by');
-  if (blocked !== undefined) {
+  if (blocked !== undefined && !keepBlockedBy) {
     const blank = (k: number): boolean => k >= 0 && k < lines.length && content(lines[k]!).trim() === '';
     const from = blocked.index;
     lines.splice(from, blank(from + 1) && blank(from - 1) ? 2 : 1);

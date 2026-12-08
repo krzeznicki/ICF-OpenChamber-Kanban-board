@@ -383,7 +383,8 @@ export const createLocalTracker = (root: string): Tracker => {
 
   /**
    * Moves a ticket of another feature, or a feature with no tickets, into `parentId`'s feature as its
-   * next ticket. Its blocker numbers pointed at its old feature's tickets, so they are dropped.
+   * next ticket. Its blockers are kept (by full id, or by number when they are in the new feature);
+   * tasks blocked by it now name its new id.
    */
   const setParent = async (id: string, parentId: string): Promise<Task> => {
     const ref = parseId(id);
@@ -405,7 +406,10 @@ export const createLocalTracker = (root: string): Tracker => {
     }
     // A synthesized parent (no spec.md) has no text yet.
     const text = task.body === '' ? `# ${task.title}\n` : task.body;
-    const newId = await writeNextTicket(to.feature, task.title, patchLine(text, 'Blocked by', blockersValue([])));
+    // Its blockers stay, rewritten from the new feature (a number there, else the full id); its new
+    // parent is dropped from them, since a sub-task blocked by its parent would never be unblocked.
+    const kept = task.blockedBy.filter((b) => b !== parentId).map((b) => tokenOf(to.feature, b));
+    const newId = await writeNextTicket(to.feature, task.title, patchLine(text, 'Blocked by', blockersValue(kept)));
     await repoint(task.id, newId);
     await unlinkIfThere(abs(task.id));
     if (ref.kind === 'parent') {
@@ -451,16 +455,18 @@ export const createLocalTracker = (root: string): Tracker => {
 
   /**
    * Moves a ticket out of its feature into a new feature of its own (`.scratch/<slug>/spec.md`).
-   * Tasks blocked by it now name the new spec.md; its own blockers are dropped (they named its old
-   * feature's tickets), and a feature cannot be claimed, so `claimed` becomes ready-for-agent.
+   * Tasks blocked by it now name the new spec.md; its own blockers are kept by full id, and a
+   * feature cannot be claimed, so `claimed` becomes ready-for-agent.
    */
   const removeParent = async (id: string): Promise<Task> => {
     const ref = parseId(id);
     if (ref.kind === 'parent') throw new TrackerError('INVALID', `${id} is a feature; it has no parent to remove`);
     const task = await get(id);
-    let text = specFromIssue(task.body, task.title);
-    if (task.claimed) text = patchLine(text, 'Status', 'ready-for-agent');
     const feature = await newFeature(task.title);
+    const keep = task.blockedBy.length > 0;
+    let text = specFromIssue(task.body, task.title, keep);
+    if (keep) text = patchLine(text, 'Blocked by', blockersValue(task.blockedBy.map((b) => tokenOf(feature, b))));
+    if (task.claimed) text = patchLine(text, 'Status', 'ready-for-agent');
     // The new spec.md is written before the ticket goes: a failure in between leaves the task twice
     // (one copy to delete), never lost. setParent moves files in the same order.
     await writeFile(abs(specId(feature)), text, { flag: 'wx' });
@@ -519,6 +525,8 @@ export const createLocalTracker = (root: string): Tracker => {
       if (task.id === blocker.id) throw new TrackerError('INVALID', 'A task cannot block itself');
       // A sub-task blocked by its own parent would never be unblocked: the parent waits for it.
       if (task.parentId === blocker.id) throw new TrackerError('INVALID', 'A sub-task cannot be blocked by its parent');
+      // Nor the other way round: a feature waits for its tickets to be done anyway.
+      if (blocker.parentId === task.id) throw new TrackerError('INVALID', 'A feature cannot be blocked by its own sub-task');
       const seen = new Set<string>();
       const visit = async (at: string): Promise<void> => {
         if (at === task.id) throw new TrackerError('INVALID', 'This dependency would create a cycle');

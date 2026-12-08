@@ -122,3 +122,12 @@ test('bulk move to Ready or In Progress excludes a task waiting for an open bloc
   const freed = { ...t('z'), state: 'done' as const };
   assert.deepEqual(previewAction({ kind: 'move', to: 'ready' }, [waiting, freed], ['a'], context).eligible, ['a']);
 });
+
+test('bulk Add blocker: a local task of another feature may block; a task and its own parent may not block each other', () => {
+  const tasks = [t('.scratch/f/spec.md'), t('.scratch/f/issues/01-a.md', '.scratch/f/spec.md'), t('.scratch/g/issues/01-b.md', '.scratch/g/spec.md'), t('.scratch/g/spec.md')];
+  const add = (target: string, ids: string[]) => previewAction({ kind: 'blocker', blockerId: target }, tasks, ids, context);
+  assert.deepEqual(add('.scratch/g/issues/01-b.md', ['.scratch/f/issues/01-a.md']).eligible, ['.scratch/f/issues/01-a.md']);
+  assert.deepEqual(add('.scratch/g/issues/01-b.md', ['.scratch/f/spec.md']).eligible, ['.scratch/f/spec.md']);
+  assert.equal(add('.scratch/f/spec.md', ['.scratch/f/issues/01-a.md']).eligible.length, 0);
+  assert.equal(add('.scratch/f/issues/01-a.md', ['.scratch/f/spec.md']).eligible.length, 0);
+});
