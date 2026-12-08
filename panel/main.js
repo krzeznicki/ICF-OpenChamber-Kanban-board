@@ -6268,8 +6268,8 @@ ${ref}`,
   var COPY = {
     local: {
       noParent: "None (new feature)",
-      noBlockersTopLevel: "No open tasks.",
-      noBlockers: "No open tasks.",
+      noBlockersTopLevel: "No unfinished tasks.",
+      noBlockers: "No unfinished tasks.",
       newSubtasks: "Created as tickets of the new feature, in this order.",
       noExisting: "No open tickets or features without tickets to move.",
       existingSubtasks: "Moved into the new feature as its tickets once it is created."
@@ -14019,32 +14019,13 @@ ${ref}`,
       });
       const plan = planGroupMove(cards, to, deps.tasks());
       for (const reason of plan.reasons) info2(reason);
-      const held = plan.moves.filter(({ move: move2 }) => move2.kind === "blocked" || move2.kind === "askReady");
-      let chosen = plan.moves.filter((m) => !held.includes(m));
-      if (held.length > 0) {
-        const links = blockerLinks(held.flatMap(({ move: move2 }) => move2.kind === "blocked" || move2.kind === "askReady" ? move2.blockers : []));
-        const names2 = held.map(({ task }) => `\u201C${task.title}\u201D`).join(", ");
-        const n = held.length;
-        if (to === "in_progress") {
-          openAnswer(await askWithLinks(`${n} blocked card${n === 1 ? "" : "s"} not started`, `These wait for open tasks: ${names2}`, links, []));
-        } else {
-          const answer = await askWithLinks(
-            `Move ${n} blocked card${n === 1 ? "" : "s"} to Ready?`,
-            `These wait for open tasks: ${names2}`,
-            links,
-            [{ id: "all", label: "Move all anyway", variant: "destructive" }, { id: "rest", label: "Skip them", variant: "secondary" }]
-          );
-          if (answer === null || answer.startsWith("open:")) {
-            openAnswer(answer);
-            return;
-          }
-          if (answer === "all") {
-            chosen = plan.moves.map((m) => m.move.kind === "askReady" ? { ...m, move: { kind: "setState", state: "ready-for-agent" } } : m);
-          }
-        }
+      const blockedOf = (m) => m.kind === "blocked" || m.kind === "askReady" ? m.blockers : [];
+      const refused = plan.moves.filter(({ move: move2 }) => blockedOf(move2).length > 0);
+      if (refused.length > 0) {
+        info2(`Not moved, blocked: ${refused.map(({ task, move: move2 }) => `${task.title} (${blockedReason(blockedOf(move2))})`).join("; ")}`);
       }
-      for (const { task, from, move: m } of chosen) {
-        if (!moving.has(task.id)) await apply(task, from, m);
+      for (const { task, from, move: m } of plan.moves) {
+        if (blockedOf(m).length === 0 && !moving.has(task.id)) await apply(task, from, m);
       }
     };
     const blockerLinks = (blockers) => [...new Map(blockers.map((b) => [b.id, { id: b.id, label: b.title }])).values()];

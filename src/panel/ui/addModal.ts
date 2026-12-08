@@ -97,8 +97,8 @@ export type AddModalHandle = {
 const COPY: Record<SourceId, { noParent: string; noBlockersTopLevel: string; noBlockers: string; newSubtasks: string; noExisting: string; existingSubtasks: string }> = {
   local: {
     noParent: 'None (new feature)',
-    noBlockersTopLevel: 'No open tasks.',
-    noBlockers: 'No open tasks.',
+    noBlockersTopLevel: 'No unfinished tasks.',
+    noBlockers: 'No unfinished tasks.',
     newSubtasks: 'Created as tickets of the new feature, in this order.',
     noExisting: 'No open tickets or features without tickets to move.',
     existingSubtasks: 'Moved into the new feature as its tickets once it is created.',

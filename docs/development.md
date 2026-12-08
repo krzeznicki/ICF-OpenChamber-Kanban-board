@@ -39,7 +39,7 @@ Each check needs the extension installed in OpenChamber.
 
 1. Install from a folder and approve the permissions; the board opens in the rail and as a page.
 2. The setup wizard, for Local and for GitHub, including the `gh` checks and label creation.
-3. Moving a card changes one line of the task file (`git diff`), or swaps the state label on GitHub.
+3. Moving a card changes the moved task's file (`git diff`) in one line, or swaps the state label on GitHub. Re-pointing blockers (moving or deleting a task that others are blocked by) also edits the `Blocked by` line of those other task files.
 4. A path A start in a new worktree gets the same name, branch and location as OpenChamber's Quick worktree.
 5. A path B session shows under the project with its worktree, and runs on the chosen model.
 6. With the board closed, a queued card starts when a running session finishes.

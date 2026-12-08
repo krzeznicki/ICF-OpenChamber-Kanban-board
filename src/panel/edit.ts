@@ -22,7 +22,7 @@ import type { StartLists } from './models.ts';
 import { resolveStart, type CardOptions, type Sections, type Settings } from './settings.ts';
 import { askedOf, type Suggester } from './suggest.ts';
 import { COLUMNS, type Column, type SessionLookup, type SessionTarget } from './columns.ts';
-import { openBlockers, openChildren, planGroupMove, planMove, taskTypes, type Move } from './moves.ts';
+import { blockedReason, openBlockers, openChildren, planGroupMove, planMove, taskTypes, type Move } from './moves.ts';
 import type { Selection } from './ui/selection.ts';
 import { closingStates, type PendingStates } from './optimistic.ts';
 import { openAddModal, type AddModalHandle, type AddModalStart, type AddResult } from './ui/addModal.ts';
@@ -473,33 +473,15 @@ export const createEditor = (deps: EditorDeps) => {
     });
     const plan = planGroupMove(cards, to, deps.tasks());
     for (const reason of plan.reasons) info(reason);
-    // Cards waiting for an open blocker: asked once for the group (Ready) or refused once (In Progress).
-    const held = plan.moves.filter(({ move }) => move.kind === 'blocked' || move.kind === 'askReady');
-    let chosen = plan.moves.filter((m) => !held.includes(m));
-    if (held.length > 0) {
-      const links = blockerLinks(held.flatMap(({ move }) => (move.kind === 'blocked' || move.kind === 'askReady' ? move.blockers : [])));
-      const names = held.map(({ task }) => `“${task.title}”`).join(', ');
-      const n = held.length;
-      if (to === 'in_progress') {
-        openAnswer(await askWithLinks(`${n} blocked card${n === 1 ? '' : 's'} not started`, `These wait for open tasks: ${names}`, links, []));
-      } else {
-        const answer = await askWithLinks(
-          `Move ${n} blocked card${n === 1 ? '' : 's'} to Ready?`,
-          `These wait for open tasks: ${names}`,
-          links,
-          [{ id: 'all', label: 'Move all anyway', variant: 'destructive' }, { id: 'rest', label: 'Skip them', variant: 'secondary' }],
-        );
-        if (answer === null || answer.startsWith('open:')) {
-          openAnswer(answer);
-          return;
-        }
-        if (answer === 'all') {
-          chosen = plan.moves.map((m) => (m.move.kind === 'askReady' ? { ...m, move: { kind: 'setState' as const, state: 'ready-for-agent' as const } } : m));
-        }
-      }
+    // A group drop is a bulk move: no question. A card waiting for an open blocker is refused, with one
+    // notice naming it; the other cards move on as planned.
+    const blockedOf = (m: Move): Task[] => (m.kind === 'blocked' || m.kind === 'askReady' ? m.blockers : []);
+    const refused = plan.moves.filter(({ move }) => blockedOf(move).length > 0);
+    if (refused.length > 0) {
+      info(`Not moved, blocked: ${refused.map(({ task, move }) => `${task.title} (${blockedReason(blockedOf(move))})`).join('; ')}`);
     }
-    for (const { task, from, move: m } of chosen) {
-      if (!moving.has(task.id)) await apply(task, from, m);
+    for (const { task, from, move: m } of plan.moves) {
+      if (blockedOf(m).length === 0 && !moving.has(task.id)) await apply(task, from, m);
     }
   };
 
