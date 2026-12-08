@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { changeSources, readConfig, writeConfig, type ProjectConfig, type SourceChange } from '../core/config.ts';
+import { changeSources, keptSectionsWarning, readConfig, writeConfig, type ProjectConfig, type SourceChange } from '../core/config.ts';
 import { realExec } from '../core/exec.ts';
 import { openTracker } from '../core/openTracker.ts';
 import { publishTask } from '../core/publish.ts';
@@ -54,7 +54,9 @@ Commands:
                                         add or remove a source, or make one primary; this
                                         rewrites docs/agents/issue-tracker.md as Settings does.
                                         Removing deletes nothing (its files or issues stay).
-                                        --force: replace a primary template edited by hand
+                                        --force: replace a primary template edited by hand.
+                                        --primary drops every section of the old template;
+                                        sections added by hand stay and are named (stderr)
 
 Sources: list and next read every source in docs/agents/issue-tracker.md (the primary one and
 any under ## Additional sources); --source local|github reads only that one. Commands on an id
@@ -332,8 +334,11 @@ export const main = async (argv: string[], io: CliIO): Promise<number> => {
                 ? { primary: values.primary as SourceId }
                 : null;
         if (change !== null) {
+          const before = 'primary' in change ? (await readConfig(root)).primary : null;
           const config = await changeSources(root, change, { force: values.force === true });
-          print(sourcesAnswer(config), `Sources: ${sourcesLine(config)} (docs/agents/issue-tracker.md)\n`);
+          const kept = config.keptSections;
+          print(kept.length > 0 ? { ...sourcesAnswer(config), keptSections: kept } : sourcesAnswer(config), `Sources: ${sourcesLine(config)} (docs/agents/issue-tracker.md)\n`);
+          if (kept.length > 0 && before !== null) io.stderr(`task-board: warning: ${keptSectionsWarning(before, kept)}\n`);
           return 0;
         }
         const kind = args[0];

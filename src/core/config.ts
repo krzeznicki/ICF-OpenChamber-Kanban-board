@@ -237,6 +237,10 @@ export type SourceChange = { add: SourceId } | { remove: SourceId } | { primary:
 /** `titles` quoted and comma-separated, for messages. */
 export const quotedTitles = (titles: readonly string[]): string => titles.map((t) => `"${t}"`).join(', ');
 
+/** The warning after a primary change away from `old` that kept the sections `kept` (added by hand). */
+export const keptSectionsWarning = (old: SourceId, kept: readonly string[]): string =>
+  `kept the sections added by hand to ${ISSUE_TRACKER} (${quotedTitles(kept)}); they may still describe ${old}, so review them`;
+
 /**
  * A primary change would drop a primary template that was edited by hand (the file does not start
  * with Matt's template for it, or repeats one of its sections further down). The caller asks the
