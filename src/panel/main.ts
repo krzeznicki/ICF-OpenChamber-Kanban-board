@@ -1462,7 +1462,7 @@ const start = (ctx: HostReadyContext): void => {
         showPending();
       },
     },
-    onStart: (task) => starter.onStart(task),
+    onStart: (task, despiteBlockers) => starter.onStart(task, despiteBlockers),
     marks: selection,
     lists,
     beforeMove: (task) => starter.leaveQueue(task.id),

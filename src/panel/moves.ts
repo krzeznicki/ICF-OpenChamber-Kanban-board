@@ -10,7 +10,7 @@ export type Move =
   | { kind: 'close'; askChildren: boolean }
   /** Ready while `blockers` are open: asked first ("move it anyway"), then it is a setState. */
   | { kind: 'askReady'; blockers: Task[] }
-  /** In Progress while `blockers` are open: refused; the message links the blockers. */
+  /** In Progress while `blockers` are open: asked first ("move it anyway", then it starts); the message links the blockers. */
   | { kind: 'blocked'; blockers: Task[] }
   | { kind: 'none'; reason: string };
 

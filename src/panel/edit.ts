@@ -65,7 +65,7 @@ export type EditorDeps = {
    */
   shown?: { add: (states: PendingStates) => number; settle: (key: number) => void };
   /** Dropping on In Progress (also "Move to In Progress" in the detail): starts an agent; resolves once launched or queued. */
-  onStart: (task: Task) => void | Promise<void>;
+  onStart: (task: Task, despiteBlockers?: boolean) => void | Promise<void>;
   /** The model picker's list (loaded once per panel session). */
   /** The model and agent lists of the start pickers. */
   lists: StartLists;
@@ -425,9 +425,17 @@ export const createEditor = (deps: EditorDeps) => {
       case 'start':
         await deps.onStart(task);
         return;
-      case 'blocked':
-        openAnswer(await askWithLinks(`“${task.title}” is blocked`, 'It can start once these are done:', blockerLinks(move.blockers), []));
+      case 'blocked': {
+        const answer = await askWithLinks(
+          `Start “${task.title}” anyway?`,
+          'It waits for these tasks to be done:',
+          blockerLinks(move.blockers),
+          [{ id: 'move', label: 'Move anyway', variant: 'destructive' }],
+        );
+        if (answer === 'move') await deps.onStart(task, true);
+        else openAnswer(answer);
         return;
+      }
       case 'askReady': {
         const answer = await askWithLinks(
           `Move “${task.title}” to Ready anyway?`,

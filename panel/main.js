@@ -13978,9 +13978,17 @@ ${ref}`,
         case "start":
           await deps.onStart(task);
           return;
-        case "blocked":
-          openAnswer(await askWithLinks(`\u201C${task.title}\u201D is blocked`, "It can start once these are done:", blockerLinks(move2.blockers), []));
+        case "blocked": {
+          const answer = await askWithLinks(
+            `Start \u201C${task.title}\u201D anyway?`,
+            "It waits for these tasks to be done:",
+            blockerLinks(move2.blockers),
+            [{ id: "move", label: "Move anyway", variant: "destructive" }]
+          );
+          if (answer === "move") await deps.onStart(task, true);
+          else openAnswer(answer);
           return;
+        }
         case "askReady": {
           const answer = await askWithLinks(
             `Move \u201C${task.title}\u201D to Ready anyway?`,
@@ -14831,12 +14839,12 @@ ${note}` : note;
       }
       return { kind: "success", id: task.id };
     };
-    const startTaskAction = async (id, mode) => {
+    const startTaskAction = async (id, mode, despiteBlockers = false) => {
       const deliveryFailure = { kind: "failed", id, message: "Session created, but the task message was not delivered. Open the existing session and send it there; do not start another agent." };
       if (launcher.needsMessage(id)) return deliveryFailure;
       const task = deps.tasks()?.find((t) => t.id === id);
       if (!task || task.state === "done") return { kind: "failed", id, message: "Reopen the task before starting it" };
-      const waiting = openBlockers(task, deps.tasks() ?? []);
+      const waiting = despiteBlockers ? [] : openBlockers(task, deps.tasks() ?? []);
       if (waiting.length > 0) {
         info2(`\u201C${task.title}\u201D is blocked: ${blockedReason(waiting)}`);
         return { kind: "failed", id, message: blockedReason(waiting) };
@@ -14889,8 +14897,8 @@ ${note}` : note;
       deps.draw();
       return result === "started" ? { kind: "success", id } : result === "needs-message" ? deliveryFailure : result === "failed" ? { kind: "failed", id, message: "Agent could not start; see the reported start error" } : { kind: "pending", id, message: "Waiting for the existing start to be confirmed" };
     };
-    const onStart = async (task) => {
-      await startTaskAction(task.id, "start");
+    const onStart = async (task, despiteBlockers = false) => {
+      await startTaskAction(task.id, "start", despiteBlockers);
     };
     const leaveQueue = async (taskId) => {
       const p = deps.project();
@@ -18070,7 +18078,7 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
           showPending();
         }
       },
-      onStart: (task) => starter.onStart(task),
+      onStart: (task, despiteBlockers) => starter.onStart(task, despiteBlockers),
       marks: selection2,
       lists,
       beforeMove: (task) => starter.leaveQueue(task.id),

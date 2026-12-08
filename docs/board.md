@@ -69,7 +69,7 @@ Dropping a card onto the middle of another card makes it that card's sub-task, a
 
 ![The Add task form](screenshots/add-task.png)
 
-Locally a task without a parent is a feature (`spec.md`), and a task with a parent is a ticket in that feature. A blocker can be any open local task, in any feature. On GitHub any open issue can be a parent or a blocker. A task waiting for an open blocker cannot be started: dropping it on In Progress names the blockers, and dropping it on Ready asks first.
+Locally a task without a parent is a feature (`spec.md`), and a task with a parent is a ticket in that feature. A blocker can be any open local task, in any feature. On GitHub any open issue can be a parent or a blocker. Dropping a task waiting for an open blocker on Ready or In Progress asks first, with the blockers as links to their cards; **Move anyway** moves or starts it.
 
 If some sub-tasks fail to be created, the form names them and the reason; the main task stays. Closing a form you have filled in asks **Discard this task?** first.
 
