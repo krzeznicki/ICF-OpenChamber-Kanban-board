@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changeSources, readConfig, withAdditionalSources, writeConfig } from '../src/core/config.ts';
+import { changeSources, EditedTemplateError, readConfig, withAdditionalSources, writeConfig } from '../src/core/config.ts';
 import { openTracker } from '../src/core/openTracker.ts';
 import { TEMPLATES } from '../src/core/templates/index.ts';
 import type { Exec } from '../src/core/types.ts';
@@ -336,7 +336,7 @@ test('with force an edited template is replaced, but sections added after it are
   const edited = TEMPLATES.local.replace('one file per ticket', 'one file per ticket (we number from 10)');
   const text = `${edited}\n## Our notes\n\nKeep PRs small.\n\n## Additional sources\n\n- \`github\`\nTriaged on Mondays.\n`;
   const root = await repo(t, { 'issue-tracker.md': text });
-  await rejectsWith(changeSources(root, { primary: 'github' }), 'INVALID', /local template.*sections added after it are kept/s);
+  await rejectsWith(changeSources(root, { primary: 'github' }), 'INVALID', /local template.*added by hand and are kept.*"Our notes"/s);
   await changeSources(root, { primary: 'github' }, { force: true });
   const out = await trackerFile(root);
   assert.ok(out.startsWith(TEMPLATES.github), out);
@@ -344,6 +344,92 @@ test('with force an edited template is replaced, but sections added after it are
   assert.match(out, /## Our notes\n\nKeep PRs small\./);
   assert.match(out, /Triaged on Mondays\./);
   assert.deepEqual((await readConfig(root)).sources, ['github', 'local']);
+});
+
+/** The level 1-2 heading titles of a markdown text, in order (repeats kept). */
+const titles = (text: string): string[] => [...text.matchAll(/^#{1,2} +(.+?)\s*$/gm)].map((m) => m[1]!);
+const titlesOf = (template: string): Set<string> => new Set(titles(template));
+
+test('an extended github template switched to local: every github section goes, wherever it stands; hand-added ones stay and are reported', async (t) => {
+  const extended = await fixture('issue-tracker-github-extended.md');
+  const root = await repo(t, { 'issue-tracker.md': extended });
+  await changeSources(root, { add: 'local' });
+  await rejectsWith(changeSources(root, { primary: 'local' }), 'INVALID', /edited by hand/);
+  const config = await changeSources(root, { primary: 'local' }, { force: true });
+  assert.equal(config.primary, 'local');
+  assert.deepEqual(config.keptSections, ['The ticket carries its own status', 'Lifecycle and handoff']);
+
+  const out = await trackerFile(root);
+  assert.ok(out.startsWith(TEMPLATES.local), out);
+  const found = titles(out);
+  assert.deepEqual(found.filter((x, i) => found.indexOf(x) !== i), [], 'no section title twice');
+  const local = titlesOf(TEMPLATES.local);
+  const githubOnly = [...titlesOf(TEMPLATES.github)].filter((x) => !local.has(x));
+  assert.deepEqual(found.filter((x) => githubOnly.includes(x)), [], 'no github-only section left');
+  assert.doesNotMatch(out, /Create a GitHub issue|Read an issue|gh issue edit <n> --add-assignee @me`, the session/);
+  assert.match(out, /## The ticket carries its own status\n\nWhoever works on a ticket/);
+  assert.match(out, /## Lifecycle and handoff\n\nA ticket moves/);
+  assert.match(out, /- Link the pull request with `Closes #<n>`\./, 'a hand-added section is kept whole');
+  assert.deepEqual((await readConfig(root)).sources, ['local', 'github']);
+});
+
+test('an extended local template switched to github: every local section goes, hand-added ones stay and are reported', async (t) => {
+  const conventions = TEMPLATES.local.indexOf('## When a skill says');
+  const extended =
+    `${TEMPLATES.local.slice(0, conventions)}## Our numbering\n\nWe number from 10.\n\n` +
+    `${TEMPLATES.local.slice(conventions).replace('Create a new file under', 'Always create a new file under')}\n## Handoff\n\nWrite a note.\n`;
+  const root = await repo(t, { 'issue-tracker.md': withAdditionalSources(extended, ['github']) });
+  await rejectsWith(changeSources(root, { primary: 'github' }), 'INVALID', /edited by hand/);
+  const config = await changeSources(root, { primary: 'github' }, { force: true });
+  assert.deepEqual(config.keptSections, ['Our numbering', 'Handoff']);
+  const out = await trackerFile(root);
+  assert.ok(out.startsWith(TEMPLATES.github), out);
+  const found = titles(out);
+  assert.deepEqual(found.filter((x, i) => found.indexOf(x) !== i), [], 'no section title twice');
+  assert.doesNotMatch(out, /\.scratch\/<feature-slug>|Always create a new file|Local Markdown/);
+  assert.match(out, /## Our numbering\n\nWe number from 10\./);
+  assert.match(out, /## Handoff\n\nWrite a note\./);
+  assert.deepEqual((await readConfig(root)).sources, ['github', 'local']);
+});
+
+test('the edited-template error names the sections that go and the hand-added ones that stay', async (t) => {
+  const root = await repo(t, { 'issue-tracker.md': withAdditionalSources(await fixture('issue-tracker-github-extended.md'), ['local']) });
+  await assert.rejects(changeSources(root, { primary: 'local' }), (e: unknown) => {
+    assert.ok(e instanceof EditedTemplateError);
+    assert.deepEqual(e.keptSections, ['The ticket carries its own status', 'Lifecycle and handoff']);
+    assert.doesNotMatch(e.message, /its own sections\) with the new one/);
+    assert.match(e.message, /wherever they stand/);
+    assert.match(e.message, /"The ticket carries its own status", "Lifecycle and handoff"/);
+    assert.match(e.message, /may still describe github/);
+    assert.match(e.message, /## Additional sources/);
+    return true;
+  });
+});
+
+test('a primary change reports no kept sections when nothing was added by hand, and add/remove report none', async (t) => {
+  const root = await repo(t, { 'issue-tracker.md': TEMPLATES.local });
+  assert.deepEqual((await changeSources(root, { add: 'github' })).keptSections, []);
+  assert.deepEqual((await changeSources(root, { primary: 'github' })).keptSections, []);
+  const notes = await repo(t, { 'issue-tracker.md': `${TEMPLATES.local}\n## Our notes\n\nKeep PRs small.\n` });
+  assert.deepEqual((await changeSources(notes, { primary: 'github' })).keptSections, ['Our notes']);
+});
+
+test('an old template section repeated by hand further down counts as an edit and needs force', async (t) => {
+  const text = `${TEMPLATES.local}\n## Our notes\n\nMine.\n\n## Wayfinding operations\n\nOurs differ.\n`;
+  const root = await repo(t, { 'issue-tracker.md': text });
+  await rejectsWith(changeSources(root, { primary: 'github' }), 'INVALID', /edited by hand/);
+  await changeSources(root, { primary: 'github' }, { force: true });
+  const out = await trackerFile(root);
+  assert.doesNotMatch(out, /Ours differ/);
+  assert.equal(titles(out).filter((x) => x === 'Wayfinding operations').length, 1);
+});
+
+test('a # line inside a code fence of a hand-added section is not a section', async (t) => {
+  const text = `${TEMPLATES.local}\n## Setup\n\n\`\`\`sh\n# Issue tracker: Local Markdown\nnpm ci\n\`\`\`\n`;
+  const root = await repo(t, { 'issue-tracker.md': text });
+  const config = await changeSources(root, { primary: 'github' });
+  assert.deepEqual(config.keptSections, ['Setup']);
+  assert.match(await trackerFile(root), /## Setup\n\n```sh\n# Issue tracker: Local Markdown\nnpm ci\n```\n/);
 });
 
 test('changing the sources of an unconfigured project is NOT_CONFIGURED', async (t) => {
