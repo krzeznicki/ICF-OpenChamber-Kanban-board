@@ -1,12 +1,15 @@
 // A question drawn inside the panel (the sandbox has no window.confirm): a dimmed backdrop, a title,
 // a body and one button per answer. Resolves to the chosen id, or null on Cancel, Escape or a click
-// on the backdrop.
+// on the backdrop. `askWithLinks` adds a row of links (tasks to open) above the answers; a click on
+// one resolves to `open:<link id>`.
 import { mountButton } from '@openchamber/sdk/ui';
 import type { ButtonVariant } from '@openchamber/sdk/ui';
 
 export type Choice = { id: string; label: string; variant?: ButtonVariant };
+export type Link = { id: string; label: string };
 
-export const askChoice = (title: string, body: string, choices: Choice[]): Promise<string | null> =>
+/** Resolves to the link's `open:<id>` answer when a link is clicked. */
+const ask = (title: string, body: string, choices: Choice[], links: Link[]): Promise<string | null> =>
   new Promise((resolve) => {
     const backdrop = document.createElement('div');
     backdrop.className = 'kb-backdrop kb-confirm-backdrop';
@@ -22,7 +25,9 @@ export const askChoice = (title: string, body: string, choices: Choice[]): Promi
     text.textContent = body;
     const actions = document.createElement('div');
     actions.className = 'kb-actions';
-    box.append(head, text, actions);
+    const linkRow = document.createElement('div');
+    linkRow.className = 'kb-confirm-links';
+    box.append(head, text, ...(links.length > 0 ? [linkRow] : []), actions);
     backdrop.append(box);
 
     const disposers: Array<() => void> = [];
@@ -38,6 +43,9 @@ export const askChoice = (title: string, body: string, choices: Choice[]): Promi
       e.stopPropagation();
       done(null);
     };
+    for (const l of links) {
+      disposers.push(mountButton(linkRow, { label: l.label, variant: 'outline', size: 'sm', onClick: () => done(`open:${l.id}`) }).dispose);
+    }
     for (const c of choices) {
       disposers.push(mountButton(actions, { label: c.label, variant: c.variant ?? 'default', size: 'sm', onClick: () => done(c.id) }).dispose);
     }
@@ -49,3 +57,8 @@ export const askChoice = (title: string, body: string, choices: Choice[]): Promi
     document.body.append(backdrop);
     actions.querySelector('button')?.focus();
   });
+
+export const askChoice = (title: string, body: string, choices: Choice[]): Promise<string | null> => ask(title, body, choices, []);
+
+export const askWithLinks = (title: string, body: string, links: Link[], choices: Choice[]): Promise<string | null> =>
+  ask(title, body, choices, links);

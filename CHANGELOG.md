@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2
+
+- **Blockers across features**: a local task (a feature or a ticket) can be blocked by any other local task, in any feature, and a feature can be blocked too. A blocker in the same feature stays a bare number in the file (`Blocked by: 02`); one elsewhere is written as its full id (`Blocked by: .scratch/other/issues/03-x.md`). A ticket and its own feature cannot block each other, and a cycle across features is refused. Blockers never cross sources: a local task and a GitHub issue cannot block each other.
+  - Dropping a task on **Ready** while a blocker is open asks first, with the blockers as links, and **Move anyway** moves it. Dropping it on **In Progress** asks the same way: each blocker opens its card, and **Move anyway** starts the agent. Other starts refuse a waiting task (detail buttons, bulk).
+  - Bulk moves and starts leave a waiting task out, with the reason (`Blocked by ...`) in the preview; moved alone, it is asked as above.
+  - A ticket moved to another feature or unlinked into a feature of its own keeps its blockers (a blocker that becomes its parent is dropped).
+  - Moving or unlinking a blocker re-points the tasks it blocks to its new id; deleting it drops it from their `Blocked by`. Add task offers every open task as a blocker, also for a new feature.
+
+
 ## 1.0.1
 
 - Fixed: changing the primary source (`task-board init --primary`, Settings → Sources) over a hand-extended `docs/agents/issue-tracker.md` left the old tracker's instructions in it. The old template was taken to end at the first heading it did not have, so its own sections further down (for example "When a skill says \"publish to the issue tracker\"" and "Wayfinding operations") stayed below the new template, twice over, and agents got two contradicting sets of rules. Now every section titled as one of the old template's goes, wherever it stands, and each template section appears once, from the new template. Sections added by hand (titles the old template lacks) are kept and named: `init --primary` warns on stderr and adds `keptSections` to `--json`; Settings → Sources lists them in the question about an edited template and in a warning after the change, since they may still describe the old tracker. The edited-template message now says what goes and what stays. `## Additional sources` and notes in it are kept as before.

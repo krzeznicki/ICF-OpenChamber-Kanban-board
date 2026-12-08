@@ -8,7 +8,8 @@ export type ParsedIssue = {
   title: string;
   state: TaskState;
   type: string | null;
-  blockedBy: number[];
+  /** Blocker tokens as written: a bare ticket number of this feature, or a local task's full id. */
+  blockedBy: string[];
   /** The Status word is `claimed` (state stays ready-for-agent). */
   claimed: boolean;
   /** full markdown as stored */
@@ -122,10 +123,16 @@ const toType = (value: string | undefined): string | null => {
   return v === '' ? null : v;
 };
 
-const toBlockers = (value: string | undefined): number[] => {
+const FULL_ID = /\.scratch\/[^\s,]+?\.md/;
+
+/** Each comma-separated piece: a full local id as it is, else the digits it holds (kept as written, "07"). */
+const toBlockers = (value: string | undefined): string[] => {
   const v = (value ?? '').trim();
   if (v === '' || /^none\b/i.test(v)) return [];
-  return [...v.matchAll(/\d+/g)].map((m) => Number(m[0]));
+  return v.split(',').flatMap((piece) => {
+    const full = FULL_ID.exec(piece);
+    return full ? [full[0]] : [...piece.matchAll(/\d+/g)].map((m) => m[0]);
+  });
 };
 
 export const parseIssue = (text: string, fileName: string): ParsedIssue => {
@@ -145,12 +152,13 @@ export const parseIssue = (text: string, fileName: string): ParsedIssue => {
 export const parseSpec = (
   text: string,
   featureSlug: string,
-): { title: string; state: TaskState; type: string | null } => {
+): { title: string; state: TaskState; type: string | null; blockedBy: string[] } => {
   const fields = readFields(text);
   return {
     title: readHeading(text) ?? featureSlug,
     state: toState(fields.Status),
     type: toType(fields.Type),
+    blockedBy: toBlockers(fields['Blocked by']),
   };
 };
 
@@ -196,25 +204,17 @@ export const patchLine = (text: string, field: Field, value: string): string => 
 const formatField = (field: Field, value: string, bare: boolean): string =>
   bare ? `${field}: ${value}` : `**${field}:** ${value}`;
 
-const pad = (n: number): string => String(n).padStart(2, '0');
+export const padNumber = (n: number): string => String(n).padStart(2, '0');
 
-/** "01", ".scratch/f/issues/01-x.md", "01-x.md" -> "01"; anything else is kept as written. */
-const blockerRef = (id: string): string => {
-  const base = id.split('/').pop() ?? id;
-  const m = /^(\d+)(?:-|\.md$|$)/.exec(base);
-  return m ? pad(Number(m[1])) : id;
-};
-
-/** The `Blocked by` value for these ticket numbers; none -> "None (can start immediately)". */
-export const blockersValue = (numbers: number[]): string =>
-  numbers.length > 0 ? numbers.map(pad).join(', ') : NONE_BLOCKERS;
+/** The `Blocked by` value for these tokens (see ParsedIssue.blockedBy); none -> "None (can start immediately)". */
+export const blockersValue = (tokens: string[]): string => (tokens.length > 0 ? tokens.join(', ') : NONE_BLOCKERS);
 
 /**
  * Sets the heading to `# NN: <title>` (a ticket moved to another feature gets that feature's next
  * number), keeping its line ending. A file with no heading gets one at the top.
  */
 export const renumberIssue = (text: string, n: number, title: string): string => {
-  const heading = `# ${pad(n)}: ${title.trim()}`;
+  const heading = `# ${padNumber(n)}: ${title.trim()}`;
   const lines = splitLines(text);
   const i = headingIndex(lines);
   if (i < 0) return text.trim() === '' ? `${heading}\n` : `${heading}${text.includes('\r\n') ? '\r\n\r\n' : '\n\n'}${text}`;
@@ -236,17 +236,17 @@ export const setTitle = (text: string, title: string, keepNumber: boolean): stri
 };
 
 /**
- * A ticket's text as a feature's spec.md: heading `# <title>` (no number) and no `Blocked by`
- * line, since a spec has no blockers. One blank line next to the dropped line goes with it.
+ * A ticket's text as a feature's spec.md: heading `# <title>` (no number). Its `Blocked by` line
+ * is dropped (with one blank line next to it) unless `keepBlockedBy`: the caller rewrites it then.
  */
-export const specFromIssue = (text: string, title: string): string => {
+export const specFromIssue = (text: string, title: string, keepBlockedBy = false): string => {
   const lines = splitLines(text);
   const i = headingIndex(lines);
   const heading = `# ${title.trim()}`;
   if (i < 0) lines.unshift(heading, '');
   else lines[i] = heading + (lines[i]!.endsWith('\r') ? '\r' : '');
   const blocked = headerFields(lines).find((f) => f.field === 'Blocked by');
-  if (blocked !== undefined) {
+  if (blocked !== undefined && !keepBlockedBy) {
     const blank = (k: number): boolean => k >= 0 && k < lines.length && content(lines[k]!).trim() === '';
     const from = blocked.index;
     lines.splice(from, blank(from + 1) && blank(from - 1) ? 2 : 1);
@@ -277,12 +277,12 @@ const normalizeBody = (body: string): string => body.replace(/\r\n/g, '\n').repl
  * heading, leading paragraph ("What to build"), Blocked by, Type (optional), Status, then the
  * rest of the body (acceptance criteria). With no leading paragraph the fields follow the heading.
  */
+/** `input.blockedBy` is written as given: the caller has turned each blocker into its token. */
 export const renderIssue = (n: number, input: NewTask): string => {
-  const blockers = (input.blockedBy ?? []).map(blockerRef);
   const { lead, rest } = splitLead(normalizeBody(input.body ?? ''));
-  const parts = [`# ${pad(n)}: ${input.title.trim()}`];
+  const parts = [`# ${padNumber(n)}: ${input.title.trim()}`];
   if (lead !== '') parts.push(lead);
-  parts.push(`**Blocked by:** ${blockers.length > 0 ? blockers.join(', ') : NONE_BLOCKERS}`);
+  parts.push(`**Blocked by:** ${blockersValue(input.blockedBy ?? [])}`);
   if (input.type !== undefined && input.type.trim() !== '') parts.push(`**Type:** ${input.type.trim()}`);
   parts.push(`**Status:** ${fromState(input.state ?? 'needs-triage')}`);
   if (rest !== '') parts.push(rest);
@@ -390,4 +390,4 @@ const slugify = (title: string): string => {
   return slug === '' ? 'issue' : slug;
 };
 
-export const issueFileName = (n: number, title: string): string => `${pad(n)}-${slugify(title)}.md`;
+export const issueFileName = (n: number, title: string): string => `${padNumber(n)}-${slugify(title)}.md`;

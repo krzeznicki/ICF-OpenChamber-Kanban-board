@@ -80,19 +80,23 @@ test('parentChoices: open parents only, with the id as hint', () => {
   assert.deepEqual(parentChoices(GITHUB), [{ id: '#1', label: 'Epic', hint: '#1' }]);
 });
 
-test('blockerChoices local: no parent (a new feature) takes no blockers', () => {
-  assert.deepEqual(blockerChoices(LOCAL, 'local', ''), []);
+test('blockerChoices local: open tasks of every feature, features and tickets alike', () => {
+  assert.deepEqual(blockerChoices(LOCAL, 'local', '').map((c) => c.id), [
+    '.scratch/f/spec.md',
+    '.scratch/g/spec.md',
+    '.scratch/f/issues/01-a.md',
+    '.scratch/f/issues/03-c.md',
+    '.scratch/g/issues/01-a.md',
+  ]);
 });
 
-test('blockerChoices local: open tickets of the chosen feature only', () => {
-  assert.deepEqual(
-    blockerChoices(LOCAL, 'local', '.scratch/f/spec.md').map((c) => c.id),
-    ['.scratch/f/issues/01-a.md', '.scratch/f/issues/03-c.md'],
-  );
-  assert.deepEqual(
-    blockerChoices(LOCAL, 'local', '.scratch/g/spec.md').map((c) => c.id),
-    ['.scratch/g/issues/01-a.md'],
-  );
+test('blockerChoices local: the parent a new sub-task goes under is not offered as its blocker', () => {
+  assert.deepEqual(blockerChoices(LOCAL, 'local', '.scratch/f/spec.md').map((c) => c.id), [
+    '.scratch/g/spec.md',
+    '.scratch/f/issues/01-a.md',
+    '.scratch/f/issues/03-c.md',
+    '.scratch/g/issues/01-a.md',
+  ]);
 });
 
 test('blockerChoices github: every open issue', () => {
@@ -215,8 +219,12 @@ test('draftType: the type a draft would have now (the model\'s pick counts as no
   assert.equal(draftType(draft({ type: 'bug' })), 'bug');
 });
 
-test('toNewTask local: a new feature takes no blockers', () => {
-  assert.deepEqual(toNewTask(draft({ title: 'T', blockedBy: ['.scratch/f/issues/01-a.md'] }), 'local'), { title: 'T', state: 'needs-triage' });
+test('toNewTask local: a new feature takes blockers too, as a task of its own', () => {
+  assert.deepEqual(toNewTask(draft({ title: 'T', blockedBy: ['.scratch/f/issues/01-a.md'] }), 'local'), {
+    title: 'T',
+    state: 'needs-triage',
+    blockedBy: ['.scratch/f/issues/01-a.md'],
+  });
   assert.deepEqual(
     toNewTask(draft({ title: 'T', parentId: '.scratch/f/spec.md', blockedBy: ['.scratch/f/issues/01-a.md'] }), 'local'),
     { title: 'T', state: 'needs-triage', parentId: '.scratch/f/spec.md', blockedBy: ['.scratch/f/issues/01-a.md'] },

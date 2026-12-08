@@ -12,6 +12,7 @@ import { errorMessage, type Task } from '../core/types.ts';
 import { VARIANT, panelId } from '../core/variant.ts';
 import { ApiError, createApi } from './api.ts';
 import { ledByOrchestrator, markArchived, sessionForTask, type Detached, type SessionLink } from './columns.ts';
+import { blockedReason, openBlockers } from './moves.ts';
 import { createLauncher, uncertainHostStart } from './launcher.ts';
 import type { ActionResult } from './actionResult.ts';
 import { pickPreset, type Preset } from './presets.ts';
@@ -314,11 +315,18 @@ export const createStarter = (deps: StarterDeps) => {
    * then launch or queue. Resolves once launched (counted as starting) or queued, not when the
    * session is up, so a group start (edit.ts moveGroup) goes on to the next card at once.
    */
-  const startTaskAction = async (id: string, mode: 'start' | 'queue'): Promise<ActionResult> => {
+  const startTaskAction = async (id: string, mode: 'start' | 'queue', despiteBlockers = false): Promise<ActionResult> => {
     const deliveryFailure: ActionResult = { kind: 'failed', id, message: 'Session created, but the task message was not delivered. Open the existing session and send it there; do not start another agent.' };
     if (launcher.needsMessage(id)) return deliveryFailure;
     const task = deps.tasks()?.find(t => t.id === id);
     if (!task || task.state === 'done') return { kind: 'failed', id, message: 'Reopen the task before starting it' };
+    // The safety net for every start (detail button, bulk, queue): a task waiting for an open blocker
+    // does not start, unless the user chose "Move anyway" on a drop to In Progress (`despiteBlockers`).
+    const waiting = despiteBlockers ? [] : openBlockers(task, deps.tasks() ?? []);
+    if (waiting.length > 0) {
+      info(`“${task.title}” is blocked: ${blockedReason(waiting)}`);
+      return { kind: 'failed', id, message: blockedReason(waiting) };
+    }
     // A sub-task of a running orchestrator gets no session of its own.
     if (ledByOrchestrator(task, deps.sessions(), markArchived(links, deps.archived()), deps.detached())) {
       info('The orchestrator leads this task');
@@ -373,7 +381,7 @@ export const createStarter = (deps: StarterDeps) => {
       : result === 'failed' ? { kind: 'failed', id, message: 'Agent could not start; see the reported start error' }
       : { kind: 'pending', id, message: 'Waiting for the existing start to be confirmed' };
   };
-  const onStart = async (task: Task): Promise<void> => { await startTaskAction(task.id, 'start'); };
+  const onStart = async (task: Task, despiteBlockers = false): Promise<void> => { await startTaskAction(task.id, 'start', despiteBlockers); };
 
   /**
    * Before a queued card moves to another column: take it out of the queue. False when that

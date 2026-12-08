@@ -3,7 +3,7 @@
 import type { Dirent } from 'node:fs';
 import { mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { blockersValue, issueFileName, parseIssue, parseSpec, patchLine, renderIssue, renumberIssue, setTitle, specFromIssue, withDescription } from './localFormat.ts';
+import { blockersValue, issueFileName, padNumber, parseIssue, parseSpec, patchLine, renderIssue, renumberIssue, setTitle, specFromIssue, withDescription } from './localFormat.ts';
 import type { NewTask, Task, TaskEdit, TaskState, Tracker } from './types.ts';
 import { TrackerError } from './types.ts';
 
@@ -29,6 +29,16 @@ const parseId = (id: string): Ref => {
   return m[3] === undefined
     ? { feature: m[1]!, kind: 'parent', file: null }
     : { feature: m[1]!, kind: 'ticket', file: m[3] };
+};
+
+/**
+ * A blocker as it is written in the file of `feature`: the bare number of a ticket of that feature,
+ * else the local task's full id (a feature's spec.md, or a ticket of another feature).
+ */
+const tokenOf = (feature: string, id: string): string => {
+  const ref = parseId(id);
+  const n = ref.kind === 'ticket' ? fileNumber(ref.file!) : Number.NaN;
+  return ref.kind === 'ticket' && ref.feature === feature && Number.isFinite(n) ? padNumber(n) : posix.normalize(id);
 };
 
 const isNotFound = (e: unknown): boolean =>
@@ -88,6 +98,34 @@ export const createLocalTracker = (root: string): Tracker => {
     }
   };
 
+  /**
+   * The id a blocker token names: a bare number is a ticket of `feature` (`files`: its issue files);
+   * a full id is a local task whose file exists. Null when nothing matches (the blocker is dangling).
+   */
+  const resolveToken = async (feature: string, token: string, files: string[]): Promise<string | null> => {
+    if (/^\d+$/.test(token)) {
+      const file = files.find((f) => fileNumber(f) === Number(token));
+      return file === undefined ? null : ticketId(feature, file);
+    }
+    try {
+      parseId(token);
+    } catch {
+      return null;
+    }
+    const id = posix.normalize(token);
+    return (await readText(abs(id))) === null ? null : id;
+  };
+
+  /** The ids of the blockers that resolve, in order, each once; dangling tokens are left out. */
+  const resolveBlockers = async (feature: string, tokens: string[], files: string[]): Promise<string[]> => {
+    const out: string[] = [];
+    for (const token of tokens) {
+      const id = await resolveToken(feature, token, files);
+      if (id !== null && !out.includes(id)) out.push(id);
+    }
+    return out;
+  };
+
   const loadParent = async (feature: string): Promise<Task | null> => {
     const file = await readText(abs(specId(feature)));
     if (file === null) {
@@ -117,25 +155,12 @@ export const createLocalTracker = (root: string): Tracker => {
       state: p.state,
       type: p.type,
       parentId: null,
-      blockedBy: [],
+      blockedBy: await resolveBlockers(feature, p.blockedBy, await issueFiles(issuesDir(feature))),
       url: null,
       updatedAt: file.mtime,
       claimed: false,
       source: 'local',
     };
-  };
-
-  /** Maps blocker numbers to ticket ids of the same feature; numbers without a file are dropped. */
-  const resolveBlockers = (feature: string, numbers: number[], files: string[]): string[] => {
-    const out: string[] = [];
-    for (const n of numbers) {
-      const file = files.find((f) => fileNumber(f) === n);
-      if (file !== undefined) {
-        const id = ticketId(feature, file);
-        if (!out.includes(id)) out.push(id);
-      }
-    }
-    return out;
   };
 
   const loadTicket = async (feature: string, file: string, files?: string[]): Promise<Task | null> => {
@@ -152,7 +177,7 @@ export const createLocalTracker = (root: string): Tracker => {
       state: p.state,
       type: p.type,
       parentId: specId(feature),
-      blockedBy: resolveBlockers(feature, p.blockedBy, siblings),
+      blockedBy: await resolveBlockers(feature, p.blockedBy, siblings),
       url: null,
       updatedAt: data.mtime,
       claimed: p.claimed,
@@ -214,12 +239,29 @@ export const createLocalTracker = (root: string): Tracker => {
     }
   };
 
+  /**
+   * Each blocker must be an existing local task, of any feature; returns them as normalized ids.
+   * Anything else would become a silent wrong dependency.
+   */
+  const checkBlockers = async (blockers: readonly string[]): Promise<string[]> => {
+    const out: string[] = [];
+    for (const b of blockers) {
+      parseId(b);
+      const id = posix.normalize(b);
+      if ((await readText(abs(id))) === null) throw new TrackerError('INVALID', `Blocker does not exist: ${b}`);
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  };
+
   const createParent = async (input: NewTask): Promise<Task> => {
+    const blockers = await checkBlockers(input.blockedBy ?? []);
     const feature = await newFeature(input.title);
     const parts = [`# ${input.title.trim()}`];
     const fields: string[] = [];
     if (input.type !== undefined && input.type.trim() !== '') fields.push(`**Type:** ${input.type.trim()}`);
     if (input.state !== undefined) fields.push(`**Status:** ${statusWord(input.state)}`);
+    if (blockers.length > 0) fields.push(`**Blocked by:** ${blockersValue(blockers.map((b) => tokenOf(feature, b))).trim()}`);
     if (fields.length > 0) parts.push(fields.join('\n'));
     const body = (input.body ?? '').replace(/\r\n/g, '\n').trim();
     if (body !== '') parts.push(body);
@@ -231,17 +273,10 @@ export const createLocalTracker = (root: string): Tracker => {
     const ref = parseId(parentId);
     if (ref.kind !== 'parent') throw new TrackerError('INVALID', `Parent must be a spec.md id: ${parentId}`);
     if (!(await featureExists(ref.feature))) throw new TrackerError('NOT_FOUND', `Parent not found: ${parentId}`);
-    // Blockers are written as bare NN and resolved within this feature on read, so each one must be
-    // an existing ticket of the same feature; anything else would become a silent wrong dependency.
-    for (const b of input.blockedBy ?? []) {
-      const bRef = parseId(b);
-      if (bRef.kind !== 'ticket' || bRef.feature !== ref.feature) {
-        throw new TrackerError('INVALID', `Blocker must be a ticket of the same feature as ${parentId}: ${b}`);
-      }
-      if ((await readText(abs(ticketId(bRef.feature, bRef.file!)))) === null) {
-        throw new TrackerError('INVALID', `Blocker does not exist: ${b}`);
-      }
-    }
+    const checked = await checkBlockers(input.blockedBy ?? []);
+    // A sub-task blocked by its own parent would never be unblocked: the parent waits for it.
+    if (checked.includes(specId(ref.feature))) throw new TrackerError('INVALID', `A sub-task cannot be blocked by its parent: ${parentId}`);
+    const blockers = checked.map((b) => tokenOf(ref.feature, b));
     await mkdir(issuesDir(ref.feature), { recursive: true });
     for (;;) {
       const files = await issueFiles(issuesDir(ref.feature));
@@ -249,7 +284,7 @@ export const createLocalTracker = (root: string): Tracker => {
       const n = highest + 1;
       const file = issueFileName(n, input.title);
       try {
-        await writeFile(join(issuesDir(ref.feature), file), renderIssue(n, input), { flag: 'wx' });
+        await writeFile(join(issuesDir(ref.feature), file), renderIssue(n, { ...input, blockedBy: blockers }), { flag: 'wx' });
       } catch (e) {
         if ((e as { code?: unknown }).code === 'EEXIST') continue;
         throw e;
@@ -275,15 +310,37 @@ export const createLocalTracker = (root: string): Tracker => {
     }
   };
 
-  /** The feature's tickets that listed ticket number `n` as a blocker lose it (the number may be reused). */
-  const dropBlocker = async (feature: string, n: number): Promise<void> => {
-    for (const file of await issueFiles(issuesDir(feature))) {
-      const data = await readText(join(issuesDir(feature), file));
-      if (data === null) continue;
-      const numbers = parseIssue(data.text, file).blockedBy;
-      if (!numbers.includes(n)) continue;
-      const rest = numbers.filter((b) => b !== n);
-      await writeFile(join(issuesDir(feature), file), patchLine(data.text, 'Blocked by', blockersValue(rest)));
+  /**
+   * Every local task (any feature) that is blocked by `oldId` now is blocked by `newId`, or loses
+   * that blocker when `newId` is null (the task is deleted). A token is compared by the id it names,
+   * so this runs while `oldId`'s file still exists; other tokens stay as written, dangling ones too.
+   */
+  const repoint = async (oldId: string, newId: string | null): Promise<void> => {
+    for (const feature of await dirNames(join(root, SCRATCH))) {
+      const files = await issueFiles(issuesDir(feature));
+      const holders = [
+        { id: specId(feature), path: join(featureDir(feature), 'spec.md') },
+        ...files.map((f) => ({ id: ticketId(feature, f), path: join(issuesDir(feature), f) })),
+      ];
+      for (const holder of holders) {
+        const data = await readText(holder.path);
+        if (data === null) continue;
+        const tokens = holder.id === specId(feature)
+          ? parseSpec(data.text, feature).blockedBy
+          : parseIssue(data.text, holder.id.split('/').pop()!).blockedBy;
+        const next: string[] = [];
+        let touched = false;
+        for (const token of tokens) {
+          if ((await resolveToken(feature, token, files)) !== oldId) {
+            next.push(token);
+            continue;
+          }
+          touched = true;
+          if (newId !== null) next.push(tokenOf(feature, newId));
+        }
+        if (!touched) continue;
+        await writeFile(holder.path, patchLine(data.text, 'Blocked by', blockersValue([...new Set(next)])));
+      }
     }
   };
 
@@ -326,7 +383,8 @@ export const createLocalTracker = (root: string): Tracker => {
 
   /**
    * Moves a ticket of another feature, or a feature with no tickets, into `parentId`'s feature as its
-   * next ticket. Its blocker numbers pointed at its old feature's tickets, so they are dropped.
+   * next ticket. Its blockers are kept (by full id, or by number when they are in the new feature);
+   * tasks blocked by it now name its new id.
    */
   const setParent = async (id: string, parentId: string): Promise<Task> => {
     const ref = parseId(id);
@@ -348,11 +406,13 @@ export const createLocalTracker = (root: string): Tracker => {
     }
     // A synthesized parent (no spec.md) has no text yet.
     const text = task.body === '' ? `# ${task.title}\n` : task.body;
-    const newId = await writeNextTicket(to.feature, task.title, patchLine(text, 'Blocked by', blockersValue([])));
+    // Its blockers stay, rewritten from the new feature (a number there, else the full id); its new
+    // parent is dropped from them, since a sub-task blocked by its parent would never be unblocked.
+    const kept = task.blockedBy.filter((b) => b !== parentId).map((b) => tokenOf(to.feature, b));
+    const newId = await writeNextTicket(to.feature, task.title, patchLine(text, 'Blocked by', blockersValue(kept)));
+    await repoint(task.id, newId);
     await unlinkIfThere(abs(task.id));
-    if (ref.kind === 'ticket') {
-      await dropBlocker(ref.feature, fileNumber(ref.file!));
-    } else {
+    if (ref.kind === 'parent') {
       await removeIfEmpty(issuesDir(ref.feature));
       await removeIfEmpty(featureDir(ref.feature));
     }
@@ -368,8 +428,8 @@ export const createLocalTracker = (root: string): Tracker => {
     const task = await get(id);
     const ref = parseId(task.id);
     if (ref.kind === 'ticket') {
+      await repoint(task.id, null);
       await unlinkIfThere(abs(task.id));
-      await dropBlocker(ref.feature, fileNumber(ref.file!));
       await removeIfEmpty(issuesDir(ref.feature));
       return [task.id];
     }
@@ -383,33 +443,35 @@ export const createLocalTracker = (root: string): Tracker => {
       throw new TrackerError('INVALID', `${id} cannot be deleted: its folder also holds ${extra.join(', ')}; move or remove those first`);
     }
     const deleted: string[] = [];
-    for (const file of tickets) {
-      await unlinkIfThere(join(issuesDir(ref.feature), file));
-      deleted.push(ticketId(ref.feature, file));
+    for (const file of [...tickets.map((f) => ticketId(ref.feature, f)), task.id]) {
+      await repoint(file, null);
+      await unlinkIfThere(abs(file));
+      deleted.push(file);
     }
-    await unlinkIfThere(abs(task.id));
     await removeIfEmpty(issuesDir(ref.feature));
     await removeIfEmpty(featureDir(ref.feature));
-    return [...deleted, task.id];
+    return deleted;
   };
 
   /**
    * Moves a ticket out of its feature into a new feature of its own (`.scratch/<slug>/spec.md`).
-   * Its blocker numbers pointed at its old feature's tickets, so they are dropped, and a feature
-   * cannot be claimed, so `claimed` becomes ready-for-agent.
+   * Tasks blocked by it now name the new spec.md; its own blockers are kept by full id, and a
+   * feature cannot be claimed, so `claimed` becomes ready-for-agent.
    */
   const removeParent = async (id: string): Promise<Task> => {
     const ref = parseId(id);
     if (ref.kind === 'parent') throw new TrackerError('INVALID', `${id} is a feature; it has no parent to remove`);
     const task = await get(id);
-    let text = specFromIssue(task.body, task.title);
-    if (task.claimed) text = patchLine(text, 'Status', 'ready-for-agent');
     const feature = await newFeature(task.title);
+    const keep = task.blockedBy.length > 0;
+    let text = specFromIssue(task.body, task.title, keep);
+    if (keep) text = patchLine(text, 'Blocked by', blockersValue(task.blockedBy.map((b) => tokenOf(feature, b))));
+    if (task.claimed) text = patchLine(text, 'Status', 'ready-for-agent');
     // The new spec.md is written before the ticket goes: a failure in between leaves the task twice
     // (one copy to delete), never lost. setParent moves files in the same order.
     await writeFile(abs(specId(feature)), text, { flag: 'wx' });
+    await repoint(task.id, specId(feature));
     await unlinkIfThere(abs(task.id));
-    await dropBlocker(ref.feature, fileNumber(ref.file!));
     await removeIfEmpty(issuesDir(ref.feature));
     return get(specId(feature));
   };
@@ -460,9 +522,11 @@ export const createLocalTracker = (root: string): Tracker => {
     async addBlocker(id, blockerId) {
       const task = await get(id);
       const blocker = await get(blockerId);
-      if (task.id === blocker.id || task.kind !== 'ticket' || blocker.kind !== 'ticket' || task.parentId !== blocker.parentId) {
-        throw new TrackerError('INVALID', 'A blocker must be another ticket of the same feature');
-      }
+      if (task.id === blocker.id) throw new TrackerError('INVALID', 'A task cannot block itself');
+      // A sub-task blocked by its own parent would never be unblocked: the parent waits for it.
+      if (task.parentId === blocker.id) throw new TrackerError('INVALID', 'A sub-task cannot be blocked by its parent');
+      // Nor the other way round: a feature waits for its tickets to be done anyway.
+      if (blocker.parentId === task.id) throw new TrackerError('INVALID', 'A feature cannot be blocked by its own sub-task');
       const seen = new Set<string>();
       const visit = async (at: string): Promise<void> => {
         if (at === task.id) throw new TrackerError('INVALID', 'This dependency would create a cycle');
@@ -472,7 +536,7 @@ export const createLocalTracker = (root: string): Tracker => {
       };
       await visit(blocker.id);
       const ids = [...new Set([...task.blockedBy, blocker.id])];
-      return patch(task.id, 'Blocked by', blockersValue(ids.map(b => fileNumber(parseId(b).file!))));
+      return patch(task.id, 'Blocked by', blockersValue(ids.map((b) => tokenOf(parseId(task.id).feature, b))));
     },
 
     async claim(id) {

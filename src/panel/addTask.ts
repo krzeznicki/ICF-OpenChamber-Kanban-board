@@ -114,13 +114,13 @@ const choice = (t: Task): Choice => ({ id: t.id, label: t.title, hint: t.id });
 export const parentChoices = (tasks: readonly Task[]): Choice[] =>
   tasks.filter((t) => t.kind === 'parent' && t.state !== 'done').map(choice);
 
-/** Open tasks the new task may be blocked by, given the chosen parent ('' = none). */
-export const blockerChoices = (tasks: readonly Task[], tracker: SourceId, parentId: string): Choice[] => {
-  // A sub-issue blocked by its own parent would never be unblocked: the parent waits for it.
-  if (tracker === 'github') return tasks.filter((t) => t.state !== 'done' && t.id !== parentId).map(choice);
-  if (parentId === '') return [];
-  return tasks.filter((t) => t.kind === 'ticket' && t.parentId === parentId && t.state !== 'done').map(choice);
-};
+/**
+ * Open tasks the new task may be blocked by, from any feature (local) or any open issue (GitHub),
+ * given the chosen parent ('' = none). Not the parent itself: a sub-task blocked by its own parent
+ * would never be unblocked, since the parent waits for it.
+ */
+export const blockerChoices = (tasks: readonly Task[], _tracker: SourceId, parentId: string): Choice[] =>
+  tasks.filter((t) => t.state !== 'done' && t.id !== parentId).map(choice);
 
 /** The selected ids still offered, in the order they were picked (after a parent change). */
 export const keepOffered = (selected: readonly string[], offered: readonly Choice[]): string[] => {
@@ -175,9 +175,9 @@ export const draftType = (d: Pick<AddDraft, 'type'>): string | null => (d.type =
 
 export const validateDraft = (d: AddDraft): { title?: string } => (d.title.trim() === '' ? { title: 'A title is required' } : {});
 
-export const toNewTask = (d: AddDraft, tracker: SourceId): NewTask => {
+export const toNewTask = (d: AddDraft, _tracker: SourceId): NewTask => {
   const body = d.body.trim();
-  const blockers = tracker === 'local' && d.parentId === '' ? [] : d.blockedBy;
+  const blockers = d.blockedBy;
   const type = draftType(d);
   return {
     title: d.title.trim(),

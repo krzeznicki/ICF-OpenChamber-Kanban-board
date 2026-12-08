@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from '../src/core/types.ts';
-import { groupSteps, openChildren, planGroupMove, planMove, taskTypes } from '../src/panel/moves.ts';
+import { groupSteps, openBlockers, openChildren, planGroupMove, planMove, taskTypes } from '../src/panel/moves.ts';
 import type { Column } from '../src/panel/columns.ts';
 
 const task = (over: Partial<Task> = {}): Task => ({
@@ -111,6 +111,40 @@ test('planGroupMove: each card planned from its own column; those already there 
   );
   assert.deepEqual(plan.moves, [{ task: a, from: 'backlog', move: { kind: 'start' } }]);
   assert.deepEqual(plan.reasons, ['Reopen the task (move it to Backlog or Ready) before starting it']);
+});
+
+test('to ready with an open blocker asks first; to in progress it is refused with the blockers', () => {
+  const blocker = task({ id: '.scratch/other/issues/01-x.md' });
+  assert.deepEqual(planMove(task({ state: 'needs-triage' }), 'backlog', 'ready', 0, [blocker]), {
+    kind: 'askReady',
+    blockers: [blocker],
+  });
+  assert.deepEqual(planMove(task({ state: 'needs-triage' }), 'backlog', 'in_progress', 0, [blocker]), {
+    kind: 'blocked',
+    blockers: [blocker],
+  });
+  // No open blocker: as before.
+  assert.deepEqual(planMove(task({ state: 'needs-triage' }), 'backlog', 'ready', 0, []), { kind: 'setState', state: 'ready-for-agent' });
+  assert.deepEqual(planMove(task({ state: 'needs-triage' }), 'backlog', 'in_progress', 0, []), { kind: 'start' });
+  // Going back to Backlog or to Done is never held up by a blocker.
+  assert.deepEqual(planMove(task({ state: 'ready-for-agent' }), 'ready', 'backlog', 0, [blocker]), { kind: 'setState', state: 'needs-triage' });
+});
+
+test('openBlockers: the listed, not-done tasks this one waits for, in its blockedBy order', () => {
+  const a = task({ id: 'a' });
+  const b = task({ id: 'b', state: 'done' });
+  const c = task({ id: 'c', kind: 'parent' });
+  const x = task({ id: 'x', blockedBy: ['c', 'a', 'b', 'gone'] });
+  assert.deepEqual(openBlockers(x, [a, b, c, x]).map((t) => t.id), ['c', 'a']);
+});
+
+test('planGroupMove: a blocked card is refused or asked, like a single drop', () => {
+  const blocker = task({ id: 'z' });
+  const a = task({ id: 'a', blockedBy: ['z'] });
+  const plan = planGroupMove([{ task: a, from: 'backlog' }], 'in_progress', [a, blocker]);
+  assert.deepEqual(plan.moves, [{ task: a, from: 'backlog', move: { kind: 'blocked', blockers: [blocker] } }]);
+  const ready = planGroupMove([{ task: a, from: 'backlog' }], 'ready', [a, blocker]);
+  assert.deepEqual(ready.moves, [{ task: a, from: 'backlog', move: { kind: 'askReady', blockers: [blocker] } }]);
 });
 
 test('planGroupMove: a parent closed with the group asks about its open children', () => {
