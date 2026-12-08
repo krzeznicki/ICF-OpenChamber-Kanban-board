@@ -690,6 +690,27 @@ test('/config/sources over a hand-edited template asks to confirm, and force goe
   assert.equal((forced.json as Sourced).config.primary, 'github');
 });
 
+test('/config/sources primary change: the question and the answer name the sections added by hand it keeps', async (t) => {
+  const directory = await local(t);
+  const text = (await trackerText(directory)).replace('## When a skill says', '## Our numbering\n\nFrom 10.\n\n## When a skill says');
+  await writeFile(join(directory, 'docs/agents/issue-tracker.md'), text);
+  const { fakeGh } = await import('./fakeGh.ts');
+  const exec = fakeGh([]).exec;
+  const asked = await handle('POST', '/config/sources', { directory, change: { primary: 'github' } }, { exec });
+  const confirm = (asked.json as { confirm: string }).confirm;
+  assert.match(confirm, /wherever/);
+  assert.match(confirm, /"Our numbering".*may still describe Local/s);
+  const forced = await handle('POST', '/config/sources', { directory, change: { primary: 'github' }, force: true }, { exec });
+  assert.equal(forced.status, 200, JSON.stringify(forced.json));
+  const json = forced.json as Sourced & { warning?: string };
+  assert.match(json.warning ?? '', /"Our numbering".*may still describe Local/s);
+  assert.equal('keptSections' in json.config, false, 'the config answer stays as /config/read gives it');
+
+  const plain = await local(t);
+  const added = await handle('POST', '/config/sources', { directory: plain, change: { add: 'github' } }, { exec });
+  assert.equal('warning' in (added.json as object), false);
+});
+
 test('/config/sources rejects a bad change with 400 and removing the primary with 422', async (t) => {
   const directory = await local(t);
   for (const change of [undefined, {}, { add: 'jira' }, { add: 'github', remove: 'local' }, 'github']) {

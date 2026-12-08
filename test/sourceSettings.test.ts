@@ -28,7 +28,7 @@ test('sourcesView: a source the project does not have yet can be added', () => {
 });
 
 /** A fake /config/sources: answers from `replies` in order and records each call. */
-const fakeService = (replies: Array<{ config: ProjectConfig } | { confirm: string } | Error>) => {
+const fakeService = (replies: Array<{ config: ProjectConfig; warning?: string } | { confirm: string } | Error>) => {
   const calls: Array<{ change: SourceChange; force: boolean }> = [];
   return {
     calls,
@@ -57,6 +57,21 @@ test('changeSource: a hand-edited template asks first; yes sends it again with f
   assert.deepEqual(r, config('github', 'local'));
   assert.deepEqual(asked, ['edited by hand']);
   assert.deepEqual(service.calls.map((c) => c.force), [false, true]);
+});
+
+test('changeSource: the warning about sections added by hand that were kept is shown, also after the question', async () => {
+  for (const replies of [
+    [{ config: config('github', 'local'), warning: 'kept "Ours"' }],
+    [{ confirm: 'edited by hand' }, { config: config('github', 'local'), warning: 'kept "Ours"' }],
+  ]) {
+    const warned: string[] = [];
+    const r = await changeSource(fakeService(replies), { primary: 'github' }, async () => true, (m) => warned.push(m));
+    assert.deepEqual(r, config('github', 'local'));
+    assert.deepEqual(warned, ['kept "Ours"']);
+  }
+  const warned: string[] = [];
+  await changeSource(fakeService([{ config: config('local', 'github') }]), { add: 'github' }, async () => true, (m) => warned.push(m));
+  assert.deepEqual(warned, []);
 });
 
 test('changeSource: no to the question changes nothing and answers null', async () => {
