@@ -31,7 +31,7 @@ node <extension folder>/build/cli/task-board.mjs <command> [options]
 | `delete <id> [--with-children]` | Delete a task for good. A local feature with tickets needs `--with-children`. On GitHub only repository admins can delete; without `--with-children` sub-issues become top-level issues. |
 | `publish <id> [--to github]` | Turn a local task into a GitHub issue (a feature's tickets become sub-issues), then close the local files with a link. |
 | `init <local\|github>` | Write `docs/agents/issue-tracker.md` for the primary source. |
-| `init --add <id> \| --remove <id> \| --primary <id> [--force]` | Add a source, remove one (nothing is deleted) or make one primary. `--force` replaces a template edited by hand. |
+| `init --add <id> \| --remove <id> \| --primary <id> [--force]` | Add a source, remove one (nothing is deleted) or make one primary. `--primary` removes every section of the old template, wherever it stands, and writes the new one; sections you added are kept and named on stderr (`keptSections` in `--json`), so you can check they do not describe the old tracker. `--force` replaces a template edited by hand. |
 
 Every command takes `--dir <path>` (the project root, default: the current directory) and `--json` for machine-readable output. A value starting with `-` is written with `=`, as in `--title=-x`. `node build/cli/task-board.mjs --help` prints the full reference.
 

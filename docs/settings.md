@@ -49,4 +49,4 @@ A layer that sets a model also owns the thinking level, so a level is never carr
 - **Remove** stops showing a source's tasks. Nothing is deleted: the `.scratch/` files or the issues stay.
 - **Make primary** makes a source the one new tasks go to.
 
-Notes you added to `issue-tracker.md` are kept. If its template part was edited by hand, the board asks before replacing it. The CLI does the same with `task-board init --add`, `--remove` and `--primary` (see [CLI](cli.md)).
+Notes you added to `issue-tracker.md` are kept. **Make primary** removes every section of the old source's template, wherever it stands in the file, and writes the new template; sections you added yourself stay, and the board names them afterwards because they may still describe the old tracker. If the template part was edited by hand, the board asks before replacing it and lists the sections it keeps. The CLI does the same with `task-board init --add`, `--remove` and `--primary` (see [CLI](cli.md)).
