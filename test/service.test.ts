@@ -49,7 +49,9 @@ test('add blocker is additive, idempotent, validates cycles and keeps the local 
   assert.equal((await add(a.id, c.id)).status, 422);
   assert.equal((await add(c.id, c.id)).status, 422);
   const other = await create({ title: 'Other' });
-  assert.equal((await add(c.id, other.id)).status, 422);
+  const elsewhere = await create({ title: 'Elsewhere', parentId: other.id });
+  assert.equal((await add(c.id, elsewhere.id)).status, 200); // a ticket of another feature
+  assert.equal((await add(c.id, p.id)).status, 422); // its own parent
   assert.equal((await add(c.id, '#1')).status, 422);
   const label = await handle('POST', '/tasks/label', { directory, id: c.id, label: 'urgent', mode: 'add' }, deps);
   assert.equal((label.json as Err).error.code, 'UNSUPPORTED');

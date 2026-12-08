@@ -4,6 +4,7 @@ import type { Api, SourceInfo } from './api.ts';
 import type { Column } from './columns.ts';
 import type { ActionResult } from './actionResult.ts';
 import { planBulk, type BulkProgress } from './bulkEdit.ts';
+import { blockedReason, openBlockers } from './moves.ts';
 
 export type BulkAction =
   | { kind: 'move'; to: Column }
@@ -64,6 +65,10 @@ export const previewAction = (action: BulkAction, tasks: readonly Task[], select
     if (action.kind === 'unparent' && task.parentId === null) return 'This task has no parent.';
     if ((action.kind === 'start' || action.kind === 'queue' || (action.kind === 'move' && action.to === 'in_progress')) && task.state === 'done') return 'Reopen this task before starting it.';
     if (action.kind === 'move' && action.to === 'review') return 'Review is set by the agent session.';
+    // A task waiting for an open blocker is not started or moved in bulk; moved alone, it is asked first.
+    if ((action.kind === 'start' || action.kind === 'queue' || (action.kind === 'move' && (action.to === 'ready' || action.to === 'in_progress'))) && openBlockers(task, tasks).length > 0) {
+      return blockedReason(openBlockers(task, tasks));
+    }
     if (action.kind === 'archive' && (task.state !== 'done' || context.archived.has(task.id))) return 'Only completed, unarchived tasks can be archived.';
     if (action.kind === 'restore' && !context.archived.has(task.id)) return 'This task is not archived.';
     if (relation !== null) {

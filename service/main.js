@@ -1049,10 +1049,14 @@ var toType = (value) => {
   const v = (value ?? "").trim().toLowerCase();
   return v === "" ? null : v;
 };
+var FULL_ID = /\.scratch\/[^\s,]+?\.md/;
 var toBlockers = (value) => {
   const v = (value ?? "").trim();
   if (v === "" || /^none\b/i.test(v)) return [];
-  return [...v.matchAll(/\d+/g)].map((m) => Number(m[0]));
+  return v.split(",").flatMap((piece) => {
+    const full = FULL_ID.exec(piece);
+    return full ? [full[0]] : [...piece.matchAll(/\d+/g)].map((m) => m[0]);
+  });
 };
 var parseIssue = (text, fileName) => {
   const fields = readFields(text);
@@ -1072,7 +1076,8 @@ var parseSpec = (text, featureSlug) => {
   return {
     title: readHeading(text) ?? featureSlug,
     state: toState(fields.Status),
-    type: toType(fields.Type)
+    type: toType(fields.Type),
+    blockedBy: toBlockers(fields["Blocked by"])
   };
 };
 var patchLine = (text, field, value) => {
@@ -1104,15 +1109,10 @@ var patchLine = (text, field, value) => {
   return lines.join("\n");
 };
 var formatField = (field, value, bare) => bare ? `${field}: ${value}` : `**${field}:** ${value}`;
-var pad = (n) => String(n).padStart(2, "0");
-var blockerRef = (id) => {
-  const base = id.split("/").pop() ?? id;
-  const m = /^(\d+)(?:-|\.md$|$)/.exec(base);
-  return m ? pad(Number(m[1])) : id;
-};
-var blockersValue = (numbers) => numbers.length > 0 ? numbers.map(pad).join(", ") : NONE_BLOCKERS;
+var padNumber = (n) => String(n).padStart(2, "0");
+var blockersValue = (tokens) => tokens.length > 0 ? tokens.join(", ") : NONE_BLOCKERS;
 var renumberIssue = (text, n, title) => {
-  const heading = `# ${pad(n)}: ${title.trim()}`;
+  const heading = `# ${padNumber(n)}: ${title.trim()}`;
   const lines = splitLines(text);
   const i = headingIndex(lines);
   if (i < 0) return text.trim() === "" ? `${heading}
@@ -1153,11 +1153,10 @@ var splitLead = (body) => {
 };
 var normalizeBody = (body) => body.replace(/\r\n/g, "\n").replace(/^\s*\n/, "").replace(/\s+$/, "");
 var renderIssue = (n, input) => {
-  const blockers = (input.blockedBy ?? []).map(blockerRef);
   const { lead, rest } = splitLead(normalizeBody(input.body ?? ""));
-  const parts = [`# ${pad(n)}: ${input.title.trim()}`];
+  const parts = [`# ${padNumber(n)}: ${input.title.trim()}`];
   if (lead !== "") parts.push(lead);
-  parts.push(`**Blocked by:** ${blockers.length > 0 ? blockers.join(", ") : NONE_BLOCKERS}`);
+  parts.push(`**Blocked by:** ${blockersValue(input.blockedBy ?? [])}`);
   if (input.type !== void 0 && input.type.trim() !== "") parts.push(`**Type:** ${input.type.trim()}`);
   parts.push(`**Status:** ${fromState(input.state ?? "needs-triage")}`);
   if (rest !== "") parts.push(rest);
@@ -1237,7 +1236,7 @@ var slugify = (title) => {
   const slug = foldText(title).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
   return slug === "" ? "issue" : slug;
 };
-var issueFileName = (n, title) => `${pad(n)}-${slugify(title)}.md`;
+var issueFileName = (n, title) => `${padNumber(n)}-${slugify(title)}.md`;
 
 // src/core/localTracker.ts
 var SCRATCH = ".scratch";
@@ -1256,6 +1255,11 @@ var parseId = (id) => {
     throw new TrackerError("INVALID", `Task id must be .scratch/<feature>/spec.md or .scratch/<feature>/issues/<file>.md: ${id}`);
   }
   return m[3] === void 0 ? { feature: m[1], kind: "parent", file: null } : { feature: m[1], kind: "ticket", file: m[3] };
+};
+var tokenOf = (feature, id) => {
+  const ref = parseId(id);
+  const n = ref.kind === "ticket" ? fileNumber(ref.file) : Number.NaN;
+  return ref.kind === "ticket" && ref.feature === feature && Number.isFinite(n) ? padNumber(n) : posix.normalize(id);
 };
 var isNotFound2 = (e) => typeof e === "object" && e !== null && e.code === "ENOENT";
 var readText = async (path) => {
@@ -1302,6 +1306,27 @@ var createLocalTracker = (root) => {
       throw e;
     }
   };
+  const resolveToken = async (feature, token2, files) => {
+    if (/^\d+$/.test(token2)) {
+      const file = files.find((f) => fileNumber(f) === Number(token2));
+      return file === void 0 ? null : ticketId(feature, file);
+    }
+    try {
+      parseId(token2);
+    } catch {
+      return null;
+    }
+    const id = posix.normalize(token2);
+    return await readText(abs(id)) === null ? null : id;
+  };
+  const resolveBlockers = async (feature, tokens, files) => {
+    const out = [];
+    for (const token2 of tokens) {
+      const id = await resolveToken(feature, token2, files);
+      if (id !== null && !out.includes(id)) out.push(id);
+    }
+    return out;
+  };
   const loadParent = async (feature) => {
     const file = await readText(abs(specId(feature)));
     if (file === null) {
@@ -1331,23 +1356,12 @@ var createLocalTracker = (root) => {
       state: p.state,
       type: p.type,
       parentId: null,
-      blockedBy: [],
+      blockedBy: await resolveBlockers(feature, p.blockedBy, await issueFiles(issuesDir(feature))),
       url: null,
       updatedAt: file.mtime,
       claimed: false,
       source: "local"
     };
-  };
-  const resolveBlockers = (feature, numbers, files) => {
-    const out = [];
-    for (const n of numbers) {
-      const file = files.find((f) => fileNumber(f) === n);
-      if (file !== void 0) {
-        const id = ticketId(feature, file);
-        if (!out.includes(id)) out.push(id);
-      }
-    }
-    return out;
   };
   const loadTicket = async (feature, file, files) => {
     const id = ticketId(feature, file);
@@ -1363,7 +1377,7 @@ var createLocalTracker = (root) => {
       state: p.state,
       type: p.type,
       parentId: specId(feature),
-      blockedBy: resolveBlockers(feature, p.blockedBy, siblings),
+      blockedBy: await resolveBlockers(feature, p.blockedBy, siblings),
       url: null,
       updatedAt: data.mtime,
       claimed: p.claimed,
@@ -1417,12 +1431,24 @@ var createLocalTracker = (root) => {
       }
     }
   };
+  const checkBlockers = async (blockers) => {
+    const out = [];
+    for (const b of blockers) {
+      parseId(b);
+      const id = posix.normalize(b);
+      if (await readText(abs(id)) === null) throw new TrackerError("INVALID", `Blocker does not exist: ${b}`);
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  };
   const createParent = async (input) => {
+    const blockers = await checkBlockers(input.blockedBy ?? []);
     const feature = await newFeature(input.title);
     const parts = [`# ${input.title.trim()}`];
     const fields = [];
     if (input.type !== void 0 && input.type.trim() !== "") fields.push(`**Type:** ${input.type.trim()}`);
     if (input.state !== void 0) fields.push(`**Status:** ${statusWord(input.state)}`);
+    if (blockers.length > 0) fields.push(`**Blocked by:** ${blockersValue(blockers.map((b) => tokenOf(feature, b))).trim()}`);
     if (fields.length > 0) parts.push(fields.join("\n"));
     const body = (input.body ?? "").replace(/\r\n/g, "\n").trim();
     if (body !== "") parts.push(body);
@@ -1433,15 +1459,9 @@ var createLocalTracker = (root) => {
     const ref = parseId(parentId);
     if (ref.kind !== "parent") throw new TrackerError("INVALID", `Parent must be a spec.md id: ${parentId}`);
     if (!await featureExists(ref.feature)) throw new TrackerError("NOT_FOUND", `Parent not found: ${parentId}`);
-    for (const b of input.blockedBy ?? []) {
-      const bRef = parseId(b);
-      if (bRef.kind !== "ticket" || bRef.feature !== ref.feature) {
-        throw new TrackerError("INVALID", `Blocker must be a ticket of the same feature as ${parentId}: ${b}`);
-      }
-      if (await readText(abs(ticketId(bRef.feature, bRef.file))) === null) {
-        throw new TrackerError("INVALID", `Blocker does not exist: ${b}`);
-      }
-    }
+    const checked = await checkBlockers(input.blockedBy ?? []);
+    if (checked.includes(specId(ref.feature))) throw new TrackerError("INVALID", `A sub-task cannot be blocked by its parent: ${parentId}`);
+    const blockers = checked.map((b) => tokenOf(ref.feature, b));
     await mkdir2(issuesDir(ref.feature), { recursive: true });
     for (; ; ) {
       const files = await issueFiles(issuesDir(ref.feature));
@@ -1449,7 +1469,7 @@ var createLocalTracker = (root) => {
       const n = highest + 1;
       const file = issueFileName(n, input.title);
       try {
-        await writeFile2(join2(issuesDir(ref.feature), file), renderIssue(n, input), { flag: "wx" });
+        await writeFile2(join2(issuesDir(ref.feature), file), renderIssue(n, { ...input, blockedBy: blockers }), { flag: "wx" });
       } catch (e) {
         if (e.code === "EEXIST") continue;
         throw e;
@@ -1472,14 +1492,30 @@ var createLocalTracker = (root) => {
       return ticketId(feature, file);
     }
   };
-  const dropBlocker = async (feature, n) => {
-    for (const file of await issueFiles(issuesDir(feature))) {
-      const data = await readText(join2(issuesDir(feature), file));
-      if (data === null) continue;
-      const numbers = parseIssue(data.text, file).blockedBy;
-      if (!numbers.includes(n)) continue;
-      const rest = numbers.filter((b) => b !== n);
-      await writeFile2(join2(issuesDir(feature), file), patchLine(data.text, "Blocked by", blockersValue(rest)));
+  const repoint = async (oldId, newId) => {
+    for (const feature of await dirNames(join2(root, SCRATCH))) {
+      const files = await issueFiles(issuesDir(feature));
+      const holders = [
+        { id: specId(feature), path: join2(featureDir(feature), "spec.md") },
+        ...files.map((f) => ({ id: ticketId(feature, f), path: join2(issuesDir(feature), f) }))
+      ];
+      for (const holder of holders) {
+        const data = await readText(holder.path);
+        if (data === null) continue;
+        const tokens = holder.id === specId(feature) ? parseSpec(data.text, feature).blockedBy : parseIssue(data.text, holder.id.split("/").pop()).blockedBy;
+        const next = [];
+        let touched = false;
+        for (const token2 of tokens) {
+          if (await resolveToken(feature, token2, files) !== oldId) {
+            next.push(token2);
+            continue;
+          }
+          touched = true;
+          if (newId !== null) next.push(tokenOf(feature, newId));
+        }
+        if (!touched) continue;
+        await writeFile2(holder.path, patchLine(data.text, "Blocked by", blockersValue([...new Set(next)])));
+      }
     }
   };
   const extraFiles = async (feature) => {
@@ -1533,10 +1569,9 @@ var createLocalTracker = (root) => {
     const text = task.body === "" ? `# ${task.title}
 ` : task.body;
     const newId = await writeNextTicket(to.feature, task.title, patchLine(text, "Blocked by", blockersValue([])));
+    await repoint(task.id, newId);
     await unlinkIfThere(abs(task.id));
-    if (ref.kind === "ticket") {
-      await dropBlocker(ref.feature, fileNumber(ref.file));
-    } else {
+    if (ref.kind === "parent") {
       await removeIfEmpty(issuesDir(ref.feature));
       await removeIfEmpty(featureDir(ref.feature));
     }
@@ -1546,8 +1581,8 @@ var createLocalTracker = (root) => {
     const task = await get(id);
     const ref = parseId(task.id);
     if (ref.kind === "ticket") {
+      await repoint(task.id, null);
       await unlinkIfThere(abs(task.id));
-      await dropBlocker(ref.feature, fileNumber(ref.file));
       await removeIfEmpty(issuesDir(ref.feature));
       return [task.id];
     }
@@ -1561,14 +1596,14 @@ var createLocalTracker = (root) => {
       throw new TrackerError("INVALID", `${id} cannot be deleted: its folder also holds ${extra.join(", ")}; move or remove those first`);
     }
     const deleted = [];
-    for (const file of tickets) {
-      await unlinkIfThere(join2(issuesDir(ref.feature), file));
-      deleted.push(ticketId(ref.feature, file));
+    for (const file of [...tickets.map((f) => ticketId(ref.feature, f)), task.id]) {
+      await repoint(file, null);
+      await unlinkIfThere(abs(file));
+      deleted.push(file);
     }
-    await unlinkIfThere(abs(task.id));
     await removeIfEmpty(issuesDir(ref.feature));
     await removeIfEmpty(featureDir(ref.feature));
-    return [...deleted, task.id];
+    return deleted;
   };
   const removeParent = async (id) => {
     const ref = parseId(id);
@@ -1578,8 +1613,8 @@ var createLocalTracker = (root) => {
     if (task.claimed) text = patchLine(text, "Status", "ready-for-agent");
     const feature = await newFeature(task.title);
     await writeFile2(abs(specId(feature)), text, { flag: "wx" });
+    await repoint(task.id, specId(feature));
     await unlinkIfThere(abs(task.id));
-    await dropBlocker(ref.feature, fileNumber(ref.file));
     await removeIfEmpty(issuesDir(ref.feature));
     return get(specId(feature));
   };
@@ -1619,9 +1654,8 @@ var createLocalTracker = (root) => {
     async addBlocker(id, blockerId) {
       const task = await get(id);
       const blocker = await get(blockerId);
-      if (task.id === blocker.id || task.kind !== "ticket" || blocker.kind !== "ticket" || task.parentId !== blocker.parentId) {
-        throw new TrackerError("INVALID", "A blocker must be another ticket of the same feature");
-      }
+      if (task.id === blocker.id) throw new TrackerError("INVALID", "A task cannot block itself");
+      if (task.parentId === blocker.id) throw new TrackerError("INVALID", "A sub-task cannot be blocked by its parent");
       const seen = /* @__PURE__ */ new Set();
       const visit = async (at) => {
         if (at === task.id) throw new TrackerError("INVALID", "This dependency would create a cycle");
@@ -1631,7 +1665,7 @@ var createLocalTracker = (root) => {
       };
       await visit(blocker.id);
       const ids = [.../* @__PURE__ */ new Set([...task.blockedBy, blocker.id])];
-      return patch(task.id, "Blocked by", blockersValue(ids.map((b) => fileNumber(parseId(b).file))));
+      return patch(task.id, "Blocked by", blockersValue(ids.map((b) => tokenOf(parseId(task.id).feature, b))));
     },
     async claim(id) {
       if (parseId(id).kind !== "ticket") throw new TrackerError("INVALID", `Only a ticket can be claimed, not a feature: ${id}`);

@@ -64,7 +64,7 @@ import { createBulkToolbar, type BulkToolbar } from './bulkToolbar.ts';
 import { mountBulkToolbar } from './ui/bulkToolbar.ts';
 import type { ActionDeps } from './bulkActions.ts';
 import { executeMove } from './actionResult.ts';
-import { openChildren } from './moves.ts';
+import { openBlockers, openChildren } from './moves.ts';
 import { setHintKeymap } from './ui/shortcutHints.ts';
 import { openSettings } from './ui/settingsView.ts';
 import { injectStyles } from './ui/styles.ts';
@@ -985,7 +985,7 @@ const bulkActionDeps = (): ActionDeps | null => {
     move: async (id, to) => {
       const task = await api.get(id);
       const from = state.columns.get(id) ?? (task.state === 'done' ? 'done' : task.state === 'ready-for-agent' ? 'ready' : 'backlog');
-      return executeMove(task, from, to, openChildren(task, state.tasks ?? []), {
+      return executeMove(task, from, to, openChildren(task, state.tasks ?? []), openBlockers(task, state.tasks ?? []), {
         before: () => starter.leaveQueue(id),
         after: () => detach(task, from),
         setState: api.setState, close: api.close,

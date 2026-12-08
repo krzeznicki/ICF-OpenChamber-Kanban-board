@@ -172,13 +172,13 @@ test('create --blocked-by (repeatable, comma-separated) is skipped by next while
   assert.equal(json<Task>(await run(['next', '--json'], root)).id, created.id);
 });
 
-test('create --blocked-by with a ticket of another feature exits 4 INVALID', async (t) => {
+test('create --blocked-by takes a ticket of another feature, and a ticket of the same feature', async (t) => {
   const { root, spec } = await project(t);
   const other = json<Task>(await run(['create', '--title', 'Other', '--json'], root));
   const ticket = json<Task>(await run(['create', '--title', 'Elsewhere', '--parent', other.id, '--json'], root));
   const r = await run(['create', '--title', 'X', '--parent', spec, '--blocked-by', ticket.id, '--json'], root);
-  assert.equal(r.code, 4);
-  assert.equal(json<{ error: { code: string } }>(r).error.code, 'INVALID');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(json<Task>(r).blockedBy, [ticket.id]);
 });
 
 test('a title starting with "-" is passed as --title=-x', async (t) => {

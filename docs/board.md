@@ -52,7 +52,7 @@ Dragging a marked card moves every marked card to that column, and ⇧⌘← / �
 Marked cards also bring up a floating action panel:
 
 - **State** and **Type**, then **Apply**. For `done`, **Close sub-tasks** (on by default) closes the whole tree under each task.
-- **Move to column**, **Set parent**, **Unlink parent** and **Add blocker**. Local blockers must be tickets of the same feature.
+- **Move to column**, **Set parent**, **Unlink parent** and **Add blocker**. A local blocker can be any open local task, in any feature.
 - **Labels**, for GitHub tasks only.
 - **Start Task**, which uses each card's own start options and joins the queue when no slot is free.
 - **Archive** and **Restore** for done tasks, **Copy** (titles, or links and local paths) and **Delete**, after a separate confirm.
@@ -69,7 +69,7 @@ Dropping a card onto the middle of another card makes it that card's sub-task, a
 
 ![The Add task form](screenshots/add-task.png)
 
-Locally a task without a parent is a feature (`spec.md`), and a task with a parent is a ticket in that feature. Blockers can only be tickets of the same feature. On GitHub any open issue can be a parent or a blocker.
+Locally a task without a parent is a feature (`spec.md`), and a task with a parent is a ticket in that feature. A blocker can be any open local task, in any feature. On GitHub any open issue can be a parent or a blocker. A task waiting for an open blocker cannot be started: dropping it on In Progress names the blockers, and dropping it on Ready asks first.
 
 If some sub-tasks fail to be created, the form names them and the reason; the main task stays. Closing a form you have filled in asks **Discard this task?** first.
 

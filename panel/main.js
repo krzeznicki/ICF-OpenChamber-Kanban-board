@@ -3269,11 +3269,11 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var unlinkConfirm = (tracker, child, parentTitle) => ({
     title: `Remove \u201C${child.title}\u201D from \u201C${parentTitle}\u201D?`,
-    body: tracker === "local" ? `${child.id} moves out into its own feature (spec.md): it gets a new id and its blockers (both ways) are dropped.` : `${child.id} stops being a sub-task; the issue keeps its number.`
+    body: tracker === "local" ? `${child.id} moves out into its own feature (spec.md): it gets a new id, its own blockers are dropped, and tasks it blocks now wait for the new id.` : `${child.id} stops being a sub-task; the issue keeps its number.`
   });
   var linkConfirm = (tracker, child, parent) => ({
     title: `Make \u201C${child.title}\u201D a sub-task of \u201C${parent.title}\u201D?`,
-    body: tracker === "local" ? `${child.id} moves into the feature ${parent.id} as its next ticket: it gets a new id and its blockers (both ways) are dropped.` : `${child.id} becomes a sub-task of ${parent.id}, replacing its current parent if it has one.`
+    body: tracker === "local" ? `${child.id} moves into the feature ${parent.id} as its next ticket: it gets a new id, its own blockers are dropped, and tasks it blocks now wait for the new id.` : `${child.id} becomes a sub-task of ${parent.id}, replacing its current parent if it has one.`
   });
 
   // src/panel/addTask.ts
@@ -3314,11 +3314,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var CREATE_STATES = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human"];
   var choice = (t) => ({ id: t.id, label: t.title, hint: t.id });
   var parentChoices = (tasks) => tasks.filter((t) => t.kind === "parent" && t.state !== "done").map(choice);
-  var blockerChoices = (tasks, tracker, parentId) => {
-    if (tracker === "github") return tasks.filter((t) => t.state !== "done" && t.id !== parentId).map(choice);
-    if (parentId === "") return [];
-    return tasks.filter((t) => t.kind === "ticket" && t.parentId === parentId && t.state !== "done").map(choice);
-  };
+  var blockerChoices = (tasks, _tracker, parentId) => tasks.filter((t) => t.state !== "done" && t.id !== parentId).map(choice);
   var keepOffered = (selected, offered) => {
     const ids = new Set(offered.map((c) => c.id));
     return selected.filter((id) => ids.has(id));
@@ -3336,9 +3332,9 @@ ${GUEST_UI_LOOK_CSS}`;
   var draftSubtasks = (d, tracker) => !(tracker === "local" && d.parentId !== "") && (subtaskTitles(d.subtasks).length > 0 || d.existing.length > 0);
   var draftType = (d) => d.type === "" || d.type === MODEL_PICK ? null : d.type;
   var validateDraft = (d) => d.title.trim() === "" ? { title: "A title is required" } : {};
-  var toNewTask = (d, tracker) => {
+  var toNewTask = (d, _tracker) => {
     const body = d.body.trim();
-    const blockers = tracker === "local" && d.parentId === "" ? [] : d.blockedBy;
+    const blockers = d.blockedBy;
     const type = draftType(d);
     return {
       title: d.title.trim(),
@@ -4755,14 +4751,14 @@ ${ref}`,
       if (job.quiet === true && running.has(job.taskId)) return { kind: "kept" };
       running.set(job.taskId, (running.get(job.taskId) ?? 0) + 1);
       try {
-        return await ask(job);
+        return await ask2(job);
       } finally {
         const n = (running.get(job.taskId) ?? 1) - 1;
         if (n === 0) running.delete(job.taskId);
         else running.set(job.taskId, n);
       }
     };
-    const ask = async (job) => {
+    const ask2 = async (job) => {
       const failed = () => {
         if (job.quiet !== true) notice(NOTICES.failed(job.taskId));
         return { kind: "failed" };
@@ -4856,15 +4852,20 @@ ${ref}`,
   };
 
   // src/panel/moves.ts
-  var planMove = (task, from, to, openChildren2) => {
+  var openBlockers = (task, tasks) => task.blockedBy.flatMap((id) => {
+    const b = tasks.find((t) => t.id === id);
+    return b !== void 0 && b.state !== "done" ? [b] : [];
+  });
+  var planMove = (task, from, to, openChildren2, blockers = []) => {
     if (from === to) return { kind: "none", reason: "The task is already in this column" };
     switch (to) {
       case "backlog":
         return { kind: "setState", state: "needs-triage" };
       case "ready":
-        return { kind: "setState", state: "ready-for-agent" };
+        return blockers.length > 0 ? { kind: "askReady", blockers: [...blockers] } : { kind: "setState", state: "ready-for-agent" };
       case "in_progress":
-        return task.state === "done" || from === "done" ? { kind: "none", reason: "Reopen the task (move it to Backlog or Ready) before starting it" } : { kind: "start" };
+        if (task.state === "done" || from === "done") return { kind: "none", reason: "Reopen the task (move it to Backlog or Ready) before starting it" };
+        return blockers.length > 0 ? { kind: "blocked", blockers: [...blockers] } : { kind: "start" };
       case "review":
         return { kind: "none", reason: "Review is set by the agent's session" };
       case "done":
@@ -4875,7 +4876,7 @@ ${ref}`,
     const plan = { moves: [], reasons: [] };
     for (const { task, from } of cards) {
       if (from === to) continue;
-      const move = planMove(task, from, to, openChildren(task, tasks));
+      const move = planMove(task, from, to, openChildren(task, tasks), openBlockers(task, tasks));
       if (move.kind !== "none") plan.moves.push({ task, from, move });
       else if (!plan.reasons.includes(move.reason)) plan.reasons.push(move.reason);
     }
@@ -4893,6 +4894,7 @@ ${ref}`,
     for (const t of tasks) if (t.type !== null && t.type.trim() !== "" && !base2.includes(t.type)) used.add(t.type);
     return [...base2, ...[...used].sort()];
   };
+  var blockedReason = (blockers) => `Blocked by ${blockers.map((b) => b.id).join(", ")}`;
 
   // src/panel/sources.ts
   var sourceOr = (source2, fallback) => isSourceId(source2) ? source2 : fallback;
@@ -4998,7 +5000,7 @@ ${ref}`,
   };
 
   // src/panel/ui/confirm.ts
-  var askChoice = (title, body, choices) => new Promise((resolve) => {
+  var ask = (title, body, choices, links) => new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.className = "kb-backdrop kb-confirm-backdrop";
     const box = document.createElement("div");
@@ -5013,7 +5015,9 @@ ${ref}`,
     text3.textContent = body;
     const actions = document.createElement("div");
     actions.className = "kb-actions";
-    box.append(head, text3, actions);
+    const linkRow = document.createElement("div");
+    linkRow.className = "kb-confirm-links";
+    box.append(head, text3, ...links.length > 0 ? [linkRow] : [], actions);
     backdrop.append(box);
     const disposers = [];
     const done = (answer) => {
@@ -5028,6 +5032,9 @@ ${ref}`,
       e.stopPropagation();
       done(null);
     };
+    for (const l of links) {
+      disposers.push(mountButton(linkRow, { label: l.label, variant: "outline", size: "sm", onClick: () => done(`open:${l.id}`) }).dispose);
+    }
     for (const c of choices) {
       disposers.push(mountButton(actions, { label: c.label, variant: c.variant ?? "default", size: "sm", onClick: () => done(c.id) }).dispose);
     }
@@ -5039,6 +5046,8 @@ ${ref}`,
     document.body.append(backdrop);
     actions.querySelector("button")?.focus();
   });
+  var askChoice = (title, body, choices) => ask(title, body, choices, []);
+  var askWithLinks = (title, body, links, choices) => ask(title, body, choices, links);
 
   // src/panel/models.ts
   var DEFAULT_ID = "";
@@ -5225,10 +5234,10 @@ ${ref}`,
     }),
     addable: config2.known.filter((k) => !config2.sources.some((s) => s.id === k.id)).map((k) => ({ id: k.id, label: k.label }))
   });
-  var changeSource = async (service, change, ask) => {
+  var changeSource = async (service, change, ask2) => {
     const first = await service.changeSources(change, false);
     if ("config" in first) return first.config;
-    if (!await ask(first.confirm)) return null;
+    if (!await ask2(first.confirm)) return null;
     const forced = await service.changeSources(change, true);
     return "config" in forced ? forced.config : null;
   };
@@ -6259,8 +6268,8 @@ ${ref}`,
   var COPY = {
     local: {
       noParent: "None (new feature)",
-      noBlockersTopLevel: "A new feature has no blockers; pick a parent to choose tickets of that feature.",
-      noBlockers: "That feature has no open tickets.",
+      noBlockersTopLevel: "No open tasks.",
+      noBlockers: "No open tasks.",
       newSubtasks: "Created as tickets of the new feature, in this order.",
       noExisting: "No open tickets or features without tickets to move.",
       existingSubtasks: "Moved into the new feature as its tickets once it is created."
@@ -13823,7 +13832,7 @@ ${ref}`,
         openChildren: open,
         types: taskTypes(tasks, deps.baseTypes()),
         labels: deps.labels(),
-        moves: COLUMNS.filter(({ id }) => planMove(task, column, id, open).kind !== "none").map(({ id, title }) => ({ to: id, label: title })),
+        moves: COLUMNS.filter(({ id }) => planMove(task, column, id, open, openBlockers(task, tasks)).kind !== "none").map(({ id, title }) => ({ to: id, label: title })),
         busy: moving.has(task.id),
         start: ctx === null || task.state === "done" ? null : {
           presets: ctx.presets,
@@ -13958,6 +13967,9 @@ ${ref}`,
       if (deps.beforeMove !== void 0 && !await deps.beforeMove(task)) return;
       void runShown(task.id, closingStates(task, deps.tasks(), withChildren), (api) => api.close(task.id, withChildren));
     };
+    const openAnswer = (answer) => {
+      if (answer !== null && answer.startsWith("open:")) showDetail(answer.slice("open:".length));
+    };
     const apply = async (task, from, move2) => {
       switch (move2.kind) {
         case "none":
@@ -13966,6 +13978,20 @@ ${ref}`,
         case "start":
           await deps.onStart(task);
           return;
+        case "blocked":
+          openAnswer(await askWithLinks(`\u201C${task.title}\u201D is blocked`, "It can start once these are done:", blockerLinks(move2.blockers), []));
+          return;
+        case "askReady": {
+          const answer = await askWithLinks(
+            `Move \u201C${task.title}\u201D to Ready anyway?`,
+            "It waits for these tasks to be done:",
+            blockerLinks(move2.blockers),
+            [{ id: "move", label: "Move anyway", variant: "destructive" }]
+          );
+          if (answer === "move") await apply(task, from, { kind: "setState", state: "ready-for-agent" });
+          else openAnswer(answer);
+          return;
+        }
         case "setState":
           if (deps.beforeMove !== void 0 && !await deps.beforeMove(task)) return;
           void runShown(task.id, /* @__PURE__ */ new Map([[task.id, move2.state]]), async (api) => {
@@ -13982,7 +14008,7 @@ ${ref}`,
       if (deps.blocked?.()) return;
       const task = find(id);
       if (task === null || moving.has(id) || from === to) return;
-      void apply(task, from, planMove(task, from, to, openChildren(task, deps.tasks())));
+      void apply(task, from, planMove(task, from, to, openChildren(task, deps.tasks()), openBlockers(task, deps.tasks())));
     };
     const moveGroup = async (ids, to) => {
       if (deps.blocked?.()) return;
@@ -13993,10 +14019,35 @@ ${ref}`,
       });
       const plan = planGroupMove(cards, to, deps.tasks());
       for (const reason of plan.reasons) info2(reason);
-      for (const { task, from, move: m } of plan.moves) {
+      const held = plan.moves.filter(({ move: move2 }) => move2.kind === "blocked" || move2.kind === "askReady");
+      let chosen = plan.moves.filter((m) => !held.includes(m));
+      if (held.length > 0) {
+        const links = blockerLinks(held.flatMap(({ move: move2 }) => move2.kind === "blocked" || move2.kind === "askReady" ? move2.blockers : []));
+        const names2 = held.map(({ task }) => `\u201C${task.title}\u201D`).join(", ");
+        const n = held.length;
+        if (to === "in_progress") {
+          openAnswer(await askWithLinks(`${n} blocked card${n === 1 ? "" : "s"} not started`, `These wait for open tasks: ${names2}`, links, []));
+        } else {
+          const answer = await askWithLinks(
+            `Move ${n} blocked card${n === 1 ? "" : "s"} to Ready?`,
+            `These wait for open tasks: ${names2}`,
+            links,
+            [{ id: "all", label: "Move all anyway", variant: "destructive" }, { id: "rest", label: "Skip them", variant: "secondary" }]
+          );
+          if (answer === null || answer.startsWith("open:")) {
+            openAnswer(answer);
+            return;
+          }
+          if (answer === "all") {
+            chosen = plan.moves.map((m) => m.move.kind === "askReady" ? { ...m, move: { kind: "setState", state: "ready-for-agent" } } : m);
+          }
+        }
+      }
+      for (const { task, from, move: m } of chosen) {
         if (!moving.has(task.id)) await apply(task, from, m);
       }
     };
+    const blockerLinks = (blockers) => [...new Map(blockers.map((b) => [b.id, { id: b.id, label: b.title }])).values()];
     const link2 = async (id, parentId) => {
       const child = find(id);
       const parent = find(parentId);
@@ -14804,6 +14855,11 @@ ${note}` : note;
       if (launcher.needsMessage(id)) return deliveryFailure;
       const task = deps.tasks()?.find((t) => t.id === id);
       if (!task || task.state === "done") return { kind: "failed", id, message: "Reopen the task before starting it" };
+      const waiting = openBlockers(task, deps.tasks() ?? []);
+      if (waiting.length > 0) {
+        info2(`\u201C${task.title}\u201D is blocked: ${blockedReason(waiting)}`);
+        return { kind: "failed", id, message: blockedReason(waiting) };
+      }
       if (ledByOrchestrator(task, deps.sessions(), markArchived(links, deps.archived()), deps.detached())) {
         info2("The orchestrator leads this task");
         return { kind: "failed", id, message: "The orchestrator leads this task" };
@@ -15932,6 +15988,9 @@ ${listKey(projects)}`;
       if (action.kind === "unparent" && task.parentId === null) return "This task has no parent.";
       if ((action.kind === "start" || action.kind === "queue" || action.kind === "move" && action.to === "in_progress") && task.state === "done") return "Reopen this task before starting it.";
       if (action.kind === "move" && action.to === "review") return "Review is set by the agent session.";
+      if ((action.kind === "start" || action.kind === "queue" || action.kind === "move" && (action.to === "ready" || action.to === "in_progress")) && openBlockers(task, tasks).length > 0) {
+        return blockedReason(openBlockers(task, tasks));
+      }
       if (action.kind === "archive" && (task.state !== "done" || context.archived.has(task.id))) return "Only completed, unarchived tasks can be archived.";
       if (action.kind === "restore" && !context.archived.has(task.id)) return "This task is not archived.";
       if (relation !== null) {
@@ -16581,10 +16640,11 @@ ${listKey(projects)}`;
   };
 
   // src/panel/actionResult.ts
-  var executeMove = async (task, from, to, children, deps) => {
+  var executeMove = async (task, from, to, children, blockers = [], deps) => {
     try {
-      const move = planMove(task, from, to, children);
+      const move = planMove(task, from, to, children, blockers);
       if (move.kind === "none") return { kind: "failed", id: task.id, message: move.reason };
+      if (move.kind === "blocked" || move.kind === "askReady") return { kind: "failed", id: task.id, message: blockedReason(move.blockers) };
       if (move.kind === "start") return await deps.start();
       let withChildren = false;
       if (move.kind === "close" && move.askChildren) {
@@ -16814,6 +16874,7 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
   background: var(--oc-elevated); color: var(--oc-elevated-fg); border: 1px solid var(--oc-border); border-radius: var(--oc-radius); }
 .kb-confirm-title { margin: 0; font-size: 1em; font-weight: 600; overflow-wrap: anywhere; }
 .kb-confirm-body { margin: 0; color: var(--oc-muted); font-size: 0.9em; }
+.kb-confirm-links { display: flex; flex-direction: column; align-items: flex-start; gap: 0.375rem; }
 .kb-cheat-backdrop { z-index: 70; justify-content: center; align-items: center; padding: 1rem; }
 .kb-cheat { width: min(34rem, 100%); max-height: calc(100vh - 2rem); }
 .kb-cheat-body { display: flex; flex-direction: column; gap: 1rem; overflow-y: auto; min-height: 0; }
@@ -17642,7 +17703,7 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
       move: async (id, to) => {
         const task = await api.get(id);
         const from = state.columns.get(id) ?? (task.state === "done" ? "done" : task.state === "ready-for-agent" ? "ready" : "backlog");
-        return executeMove(task, from, to, openChildren(task, state.tasks ?? []), {
+        return executeMove(task, from, to, openChildren(task, state.tasks ?? []), openBlockers(task, state.tasks ?? []), {
           before: () => starter.leaveQueue(id),
           after: () => detach(task, from),
           setState: api.setState,
@@ -17727,12 +17788,12 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
     if (id === null || p === null || state.view !== "board" || state.config === null || state.tasks === null) return;
     const primary2 = state.config.primary;
     const plan = clearArchivePlan(primary2, viewTasks() ?? [], archivedTasks());
-    const ask = clearConfirm(plan);
-    if (ask === null) {
+    const ask2 = clearConfirm(plan);
+    if (ask2 === null) {
       info("The archived features still have sub-tasks on the board; nothing to delete.");
       return;
     }
-    const answer = await askChoice(ask.title, ask.body, [{ id: "clear", label: "Delete all", variant: "destructive" }]);
+    const answer = await askChoice(ask2.title, ask2.body, [{ id: "clear", label: "Delete all", variant: "destructive" }]);
     if (answer === null || state.projectId !== id || state.tasks === null) return;
     const fresh = clearArchivePlan(primary2, viewTasks() ?? [], archivedTasks());
     if (JSON.stringify(fresh) !== JSON.stringify(plan)) {

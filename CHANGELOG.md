@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Blockers across features**: a local task (a feature or a ticket) can be blocked by any other local task, in any feature, and a feature can be blocked too. A blocker in the same feature stays a bare number in the file (`Blocked by: 02`); one elsewhere is written as its full id (`Blocked by: .scratch/other/issues/03-x.md`). A ticket cannot be blocked by its own parent, and a cycle across features is refused.
+  - Dropping a task on **Ready** while a blocker is open asks first, with the blockers as links, and **Move anyway** moves it. Dropping it on **In Progress** does not start it: a dialog names the open blockers, and each one opens its card. The start itself refuses a waiting task everywhere (detail buttons, queue, bulk).
+  - Bulk moves and starts leave a waiting task out, with the reason (`Blocked by ...`) in the preview; moved alone, it is asked as above.
+  - Moving or unlinking a blocker re-points the tasks it blocks to its new id; deleting it drops it from their `Blocked by`. Add task offers every open task as a blocker, also for a new feature.
+
 ## 1.0.0
 
 - First public release: the repository is public and the board installs from its git URL (`https://github.com/krzeznicki/ICF-OpenChamber-Kanban-board`).

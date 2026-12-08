@@ -41,7 +41,7 @@ test('renderIssue output follows the template and parses back to the input', () 
     blockedBy: ['.scratch/auth/issues/01-setup.md', '02'],
   });
   assert.match(text, /^# 03: Add login\n\n/);
-  assert.match(text, /^\*\*Blocked by:\*\* 01, 02$/m);
+  assert.match(text, /^\*\*Blocked by:\*\* \.scratch\/auth\/issues\/01-setup\.md, 02$/m);
   assert.match(text, /^\*\*Status:\*\* ready-for-agent$/m);
   assert.match(text, /^\*\*Type:\*\* bug$/m);
   assert.match(text, /^\*\*What to build:\*\* a login form\.$/m);
@@ -49,7 +49,7 @@ test('renderIssue output follows the template and parses back to the input', () 
   assert.equal(p.title, 'Add login');
   assert.equal(p.state, 'ready-for-agent');
   assert.equal(p.type, 'bug');
-  assert.deepEqual(p.blockedBy, [1, 2]);
+  assert.deepEqual(p.blockedBy, ['.scratch/auth/issues/01-setup.md', '02']);
   // Re-patching a rendered field to the same value changes nothing.
   assert.equal(patchLine(text, 'Status', 'ready-for-agent'), text);
 });
@@ -130,9 +130,9 @@ test('status words map to states', () => {
   }
 });
 
-test('bare "Blocked by: 01, 03" -> [1, 3]; Type bare form is read', () => {
+test('bare "Blocked by: 01, 03" -> ["01", "03"] as written; Type bare form is read', () => {
   const p = parseIssue('# 04: T\n\nType: research\nStatus: claimed\nBlocked by: 01, 03\n', '04-t.md');
-  assert.deepEqual(p.blockedBy, [1, 3]);
+  assert.deepEqual(p.blockedBy, ['01', '03']);
   assert.equal(p.type, 'research');
   assert.equal(p.state, 'ready-for-agent');
 });
@@ -240,12 +240,15 @@ test('parseSpec: Matt\'s spec-template fixture has no heading -> feature slug, n
     title: 'example-feature',
     state: 'needs-triage',
     type: null,
+    blockedBy: [],
   });
 });
 
-test('parseSpec reads heading, Status and Type', () => {
+test('parseSpec reads heading, Status, Type and Blocked by', () => {
   const spec = '# Login flow\n\n**Status:** resolved\n**Type:** enhancement\n\n## Problem Statement\n';
-  assert.deepEqual(parseSpec(spec, 'login'), { title: 'Login flow', state: 'done', type: 'enhancement' });
+  assert.deepEqual(parseSpec(spec, 'login'), { title: 'Login flow', state: 'done', type: 'enhancement', blockedBy: [] });
+  const blocked = '# Login flow\n\n**Blocked by:** .scratch/auth/issues/02-x.md, 03\n\n## Problem Statement\n';
+  assert.deepEqual(parseSpec(blocked, 'login').blockedBy, ['.scratch/auth/issues/02-x.md', '03']);
 });
 
 test('claimed: the "claimed" status word marks the issue claimed (state stays ready-for-agent)', () => {

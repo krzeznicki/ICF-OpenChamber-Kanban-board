@@ -8,20 +8,30 @@ export type Move =
   | { kind: 'setState'; state: TaskState }
   | { kind: 'start' }
   | { kind: 'close'; askChildren: boolean }
+  /** Ready while `blockers` are open: asked first ("move it anyway"), then it is a setState. */
+  | { kind: 'askReady'; blockers: Task[] }
+  /** In Progress while `blockers` are open: refused; the message links the blockers. */
+  | { kind: 'blocked'; blockers: Task[] }
   | { kind: 'none'; reason: string };
 
-export const planMove = (task: Task, from: Column, to: Column, openChildren: number): Move => {
+/** The listed, not-done tasks `task` waits for, in its blockedBy order. A blocker not listed counts as finished. */
+export const openBlockers = (task: Task, tasks: readonly Task[]): Task[] =>
+  task.blockedBy.flatMap((id) => {
+    const b = tasks.find((t) => t.id === id);
+    return b !== undefined && b.state !== 'done' ? [b] : [];
+  });
+
+export const planMove = (task: Task, from: Column, to: Column, openChildren: number, blockers: readonly Task[] = []): Move => {
   if (from === to) return { kind: 'none', reason: 'The task is already in this column' };
   switch (to) {
     case 'backlog':
       return { kind: 'setState', state: 'needs-triage' };
     case 'ready':
-      return { kind: 'setState', state: 'ready-for-agent' };
+      return blockers.length > 0 ? { kind: 'askReady', blockers: [...blockers] } : { kind: 'setState', state: 'ready-for-agent' };
     case 'in_progress':
       // A closed task is reopened first (Backlog or Ready), so a start never works on a done issue.
-      return task.state === 'done' || from === 'done'
-        ? { kind: 'none', reason: 'Reopen the task (move it to Backlog or Ready) before starting it' }
-        : { kind: 'start' };
+      if (task.state === 'done' || from === 'done') return { kind: 'none', reason: 'Reopen the task (move it to Backlog or Ready) before starting it' };
+      return blockers.length > 0 ? { kind: 'blocked', blockers: [...blockers] } : { kind: 'start' };
     case 'review':
       return { kind: 'none', reason: "Review is set by the agent's session" };
     case 'done':
@@ -40,7 +50,7 @@ export const planGroupMove = (cards: readonly { task: Task; from: Column }[], to
   const plan: GroupMove = { moves: [], reasons: [] };
   for (const { task, from } of cards) {
     if (from === to) continue;
-    const move = planMove(task, from, to, openChildren(task, tasks));
+    const move = planMove(task, from, to, openChildren(task, tasks), openBlockers(task, tasks));
     if (move.kind !== 'none') plan.moves.push({ task, from, move });
     else if (!plan.reasons.includes(move.reason)) plan.reasons.push(move.reason);
   }
@@ -71,3 +81,6 @@ export const taskTypes = (tasks: readonly Task[], base: readonly string[] = BASE
   for (const t of tasks) if (t.type !== null && t.type.trim() !== '' && !base.includes(t.type)) used.add(t.type);
   return [...base, ...[...used].sort()];
 };
+
+/** Why a task waits: the ids of its open blockers, as a bulk refusal or a toast says it. */
+export const blockedReason = (blockers: readonly Task[]): string => `Blocked by ${blockers.map((b) => b.id).join(', ')}`;

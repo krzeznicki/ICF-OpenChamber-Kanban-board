@@ -22,12 +22,12 @@ import type { StartLists } from './models.ts';
 import { resolveStart, type CardOptions, type Sections, type Settings } from './settings.ts';
 import { askedOf, type Suggester } from './suggest.ts';
 import { COLUMNS, type Column, type SessionLookup, type SessionTarget } from './columns.ts';
-import { openChildren, planGroupMove, planMove, taskTypes, type Move } from './moves.ts';
+import { openBlockers, openChildren, planGroupMove, planMove, taskTypes, type Move } from './moves.ts';
 import type { Selection } from './ui/selection.ts';
 import { closingStates, type PendingStates } from './optimistic.ts';
 import { openAddModal, type AddModalHandle, type AddModalStart, type AddResult } from './ui/addModal.ts';
 import type { Board } from './ui/board.ts';
-import { askChoice } from './ui/confirm.ts';
+import { askChoice, askWithLinks, type Link } from './ui/confirm.ts';
 import { openDetail, type DetailHandle, type DetailModel, type OpenTaskShortcuts, type SessionView, type SummaryModel } from './ui/detail.ts';
 import { attachDrag } from './ui/dnd.ts';
 import { canLinkUnder, followingMove, linkChoices, linkConfirm, unlinkConfirm } from './link.ts';
@@ -222,7 +222,7 @@ export const createEditor = (deps: EditorDeps) => {
       openChildren: open,
       types: taskTypes(tasks, deps.baseTypes()),
       labels: deps.labels(),
-      moves: COLUMNS.filter(({ id }) => planMove(task, column, id, open).kind !== 'none').map(({ id, title }) => ({ to: id, label: title })),
+      moves: COLUMNS.filter(({ id }) => planMove(task, column, id, open, openBlockers(task, tasks)).kind !== 'none').map(({ id, title }) => ({ to: id, label: title })),
       busy: moving.has(task.id),
       start:
         ctx === null || task.state === 'done'
@@ -412,6 +412,11 @@ export const createEditor = (deps: EditorDeps) => {
    * Makes one move. Resolves once everything the user is asked (close with sub-tasks, the start
    * form) is answered and a start is launched or queued; a write runs on in the background.
    */
+  /** A dialog's answer `open:<id>`: the task whose card the user asked to see (a blocker). */
+  const openAnswer = (answer: string | null): void => {
+    if (answer !== null && answer.startsWith('open:')) showDetail(answer.slice('open:'.length));
+  };
+
   const apply = async (task: Task, from: Column, move: Move): Promise<void> => {
     switch (move.kind) {
       case 'none':
@@ -420,6 +425,20 @@ export const createEditor = (deps: EditorDeps) => {
       case 'start':
         await deps.onStart(task);
         return;
+      case 'blocked':
+        openAnswer(await askWithLinks(`“${task.title}” is blocked`, 'It can start once these are done:', blockerLinks(move.blockers), []));
+        return;
+      case 'askReady': {
+        const answer = await askWithLinks(
+          `Move “${task.title}” to Ready anyway?`,
+          'It waits for these tasks to be done:',
+          blockerLinks(move.blockers),
+          [{ id: 'move', label: 'Move anyway', variant: 'destructive' }],
+        );
+        if (answer === 'move') await apply(task, from, { kind: 'setState', state: 'ready-for-agent' });
+        else openAnswer(answer);
+        return;
+      }
       case 'setState':
         if (deps.beforeMove !== undefined && !(await deps.beforeMove(task))) return;
         void runShown(task.id, new Map([[task.id, move.state]]), async (api) => {
@@ -438,7 +457,7 @@ export const createEditor = (deps: EditorDeps) => {
     const task = find(id);
     // Dropping back on its own column is not a move; say nothing.
     if (task === null || moving.has(id) || from === to) return;
-    void apply(task, from, planMove(task, from, to, openChildren(task, deps.tasks())));
+    void apply(task, from, planMove(task, from, to, openChildren(task, deps.tasks()), openBlockers(task, deps.tasks())));
   };
 
   /**
@@ -454,10 +473,38 @@ export const createEditor = (deps: EditorDeps) => {
     });
     const plan = planGroupMove(cards, to, deps.tasks());
     for (const reason of plan.reasons) info(reason);
-    for (const { task, from, move: m } of plan.moves) {
+    // Cards waiting for an open blocker: asked once for the group (Ready) or refused once (In Progress).
+    const held = plan.moves.filter(({ move }) => move.kind === 'blocked' || move.kind === 'askReady');
+    let chosen = plan.moves.filter((m) => !held.includes(m));
+    if (held.length > 0) {
+      const links = blockerLinks(held.flatMap(({ move }) => (move.kind === 'blocked' || move.kind === 'askReady' ? move.blockers : [])));
+      const names = held.map(({ task }) => `“${task.title}”`).join(', ');
+      const n = held.length;
+      if (to === 'in_progress') {
+        openAnswer(await askWithLinks(`${n} blocked card${n === 1 ? '' : 's'} not started`, `These wait for open tasks: ${names}`, links, []));
+      } else {
+        const answer = await askWithLinks(
+          `Move ${n} blocked card${n === 1 ? '' : 's'} to Ready?`,
+          `These wait for open tasks: ${names}`,
+          links,
+          [{ id: 'all', label: 'Move all anyway', variant: 'destructive' }, { id: 'rest', label: 'Skip them', variant: 'secondary' }],
+        );
+        if (answer === null || answer.startsWith('open:')) {
+          openAnswer(answer);
+          return;
+        }
+        if (answer === 'all') {
+          chosen = plan.moves.map((m) => (m.move.kind === 'askReady' ? { ...m, move: { kind: 'setState' as const, state: 'ready-for-agent' as const } } : m));
+        }
+      }
+    }
+    for (const { task, from, move: m } of chosen) {
       if (!moving.has(task.id)) await apply(task, from, m);
     }
   };
+
+  /** The blockers as links, each once: a click opens that task's card. */
+  const blockerLinks = (blockers: readonly Task[]): Link[] => [...new Map(blockers.map((b) => [b.id, { id: b.id, label: b.title }])).values()];
 
   /** A card dropped onto an accepting card: confirm, then link it under that card (a failure is a toast). */
   const link = async (id: string, parentId: string): Promise<void> => {

@@ -12,6 +12,7 @@ import { errorMessage, type Task } from '../core/types.ts';
 import { VARIANT, panelId } from '../core/variant.ts';
 import { ApiError, createApi } from './api.ts';
 import { ledByOrchestrator, markArchived, sessionForTask, type Detached, type SessionLink } from './columns.ts';
+import { blockedReason, openBlockers } from './moves.ts';
 import { createLauncher, uncertainHostStart } from './launcher.ts';
 import type { ActionResult } from './actionResult.ts';
 import { pickPreset, type Preset } from './presets.ts';
@@ -319,6 +320,12 @@ export const createStarter = (deps: StarterDeps) => {
     if (launcher.needsMessage(id)) return deliveryFailure;
     const task = deps.tasks()?.find(t => t.id === id);
     if (!task || task.state === 'done') return { kind: 'failed', id, message: 'Reopen the task before starting it' };
+    // The safety net for every start (drop, detail button, bulk, queue): a task waiting for an open blocker does not start.
+    const waiting = openBlockers(task, deps.tasks() ?? []);
+    if (waiting.length > 0) {
+      info(`“${task.title}” is blocked: ${blockedReason(waiting)}`);
+      return { kind: 'failed', id, message: blockedReason(waiting) };
+    }
     // A sub-task of a running orchestrator gets no session of its own.
     if (ledByOrchestrator(task, deps.sessions(), markArchived(links, deps.archived()), deps.detached())) {
       info('The orchestrator leads this task');
