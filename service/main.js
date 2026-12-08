@@ -505,48 +505,60 @@ var writeConfig = async (root, tracker2) => {
   await mkdir(join(root, DIR), { recursive: true });
   await writeNew(join(root, ISSUE_TRACKER), tracker2 === "local" ? TEMPLATES.local : TEMPLATES.github);
 };
+var quotedTitles = (titles) => titles.map((t) => `"${t}"`).join(", ");
 var EditedTemplateError = class extends TrackerError {
   /** The primary source whose edited template would be replaced. */
   primary;
-  constructor(primary) {
+  /** The sections added by hand (titles the old template does not have), which the change keeps. */
+  keptSections;
+  constructor(primary, keptSections) {
+    const kept = keptSections.length === 0 ? "No sections were added by hand" : `These sections were added by hand and are kept, but may still describe ${primary}; review them afterwards: ${quotedTitles(keptSections)}`;
     super(
       "INVALID",
-      `The ${primary} template in ${ISSUE_TRACKER} was edited by hand; changing the primary source replaces that template (its own sections) with the new one, and the edits in it are lost. The sections added after it are kept, and so is ## ${ADDITIONAL}. Run it again with force (--force) to go ahead.`
+      `The ${primary} template in ${ISSUE_TRACKER} was edited by hand. Changing the primary source removes every section with a title from the ${primary} template, wherever they stand in the file, together with the edits in them, and writes the new template in their place. ${kept}. ## ${ADDITIONAL} is kept as it is. Run it again with force (--force) to go ahead.`
     );
     this.name = "EditedTemplateError";
     this.primary = primary;
+    this.keptSections = keptSections;
   }
 };
 var sourceOf = (change) => "add" in change ? change.add : "remove" in change ? change.remove : change.primary;
+var FENCE = /^ {0,3}(`{3,}|~{3,})/;
+var sections = (text) => {
+  const out = [{ title: null, text: "" }];
+  let fence = null;
+  for (const line of text.split(/(?<=\n)/)) {
+    const f = FENCE.exec(line)?.[1];
+    if (f !== void 0 && (fence === null || f[0] === fence[0] && f.length >= fence.length)) fence = fence === null ? f : null;
+    else if (fence === null && SECTION_END.test(line)) out.push({ title: HEADING.exec(line.replace(/\r?\n$/, ""))?.[1] ?? line.trim(), text: "" });
+    out[out.length - 1].text += line;
+  }
+  return out;
+};
 var changedText = (text, config, change, force) => {
   const others = config.sources.filter((id) => id !== config.primary);
-  if ("add" in change) return withAdditionalSources(text, others.includes(change.add) || change.add === config.primary ? others : [...others, change.add]);
+  const only = (next) => ({ text: next, keptSections: [] });
+  if ("add" in change) return only(withAdditionalSources(text, others.includes(change.add) || change.add === config.primary ? others : [...others, change.add]));
   if ("remove" in change) {
     if (change.remove === config.primary) {
       throw new TrackerError("INVALID", `${change.remove} is the primary source; make another source primary before removing it`);
     }
-    return withAdditionalSources(text, others.filter((id) => id !== change.remove));
+    return only(withAdditionalSources(text, others.filter((id) => id !== change.remove)));
   }
   const primary = change.primary;
-  if (primary === config.primary) return text;
+  if (primary === config.primary) return only(text);
   const rest = [config.primary, ...others].filter((id) => id !== primary);
   const { before, after, notes } = splitAdditional(text);
   const base = assemble(before, after, [], "");
   const old = TEMPLATES[config.primary];
-  if (!base.startsWith(old) && !force) throw new EditedTemplateError(config.primary);
-  const kept = base.startsWith(old) ? base.slice(old.length) : `
-${base.slice(templateEnd(base, old))}`;
-  return assemble(`${TEMPLATES[primary]}${kept}`, "", rest, notes);
-};
-var sectionTitles = (text) => new Set(text.split("\n").flatMap((l) => SECTION_END.test(l) ? [HEADING.exec(l)?.[1] ?? l] : []));
-var templateEnd = (text, template) => {
-  const own = sectionTitles(template);
-  let at = 0;
-  for (const line of text.split("\n")) {
-    if (at > 0 && SECTION_END.test(line) && !own.has(HEADING.exec(line)?.[1] ?? line)) return at;
-    at += line.length + 1;
-  }
-  return text.length;
+  const own = new Set(sections(old).flatMap((s) => s.title === null ? [] : [s.title]));
+  const kept = sections(base).slice(2).filter((s) => !own.has(s.title));
+  const keptSections = kept.map((s) => s.title);
+  const pristine = base.startsWith(old) && sections(base.slice(old.length)).every((s) => s.title === null || !own.has(s.title));
+  if (!pristine && !force) throw new EditedTemplateError(config.primary, keptSections);
+  const tail = kept.map((s) => s.text).join("");
+  return { text: assemble(`${TEMPLATES[primary]}${tail === "" ? "" : `
+${tail}`}`, "", rest, notes), keptSections };
 };
 var changeSources = async (root, change, opts = {}) => {
   const id = sourceOf(change);
@@ -555,8 +567,8 @@ var changeSources = async (root, change, opts = {}) => {
   const path = join(root, ISSUE_TRACKER);
   const text = await readFile(path, "utf8");
   const next = changedText(text, config, change, opts.force === true);
-  if (next !== text) await writeFile(path, next);
-  return readConfig(root);
+  if (next.text !== text) await writeFile(path, next.text);
+  return { ...await readConfig(root), keptSections: next.keptSections };
 };
 
 // src/core/githubTracker.ts
@@ -979,14 +991,14 @@ var matchField = (line) => {
   if (bare) return { field: bare[1], value: bare[2].trim(), bare: true };
   return null;
 };
-var FENCE = /^\s{0,3}(```|~~~)/;
+var FENCE2 = /^\s{0,3}(```|~~~)/;
 var SECTION = /^## /;
 var plainLines = (lines, headerOnly) => {
   const out = [];
   let fence = null;
   for (let i = 0; i < lines.length; i++) {
     const c = content(lines[i]);
-    const f = FENCE.exec(c);
+    const f = FENCE2.exec(c);
     if (fence !== null) {
       if (f && f[1] === fence) fence = null;
       continue;
@@ -2732,6 +2744,7 @@ var POST = {
    * Settings → Sources: `change` is `{add}`, `{remove}` or `{primary}` with a source id; the same file
    * as `task-board init --add/--remove/--primary`. A primary change over a template edited by hand
    * answers `{confirm: message}` and writes nothing; the panel asks and sends it again with `force`.
+   * A primary change that kept sections added by hand also answers `warning`, naming them.
    * A newly added GitHub source is checked (remote, gh) first and gets its labels, as in /config/init.
    */
   "/config/sources": async (body, dir, deps2) => {
@@ -2744,20 +2757,24 @@ var POST = {
       if (await detectRemote(dir, deps2.exec) === null) throw new TrackerError("INVALID", "This folder has no GitHub remote; add one first");
       await gh.preflight();
     }
+    const label = (id2) => sourceInfo(id2).label;
+    const keptText = (old, kept) => `These sections were added by hand and are kept: ${quotedTitles(kept)}. They may still describe ${label(old)}; review them.`;
     let changed;
     try {
       changed = await changeSources(dir, change, { force });
     } catch (e) {
       if (e instanceof EditedTemplateError) {
-        const label = (id2) => sourceInfo(id2).label;
+        const kept = e.keptSections.length > 0 ? ` ${keptText(e.primary, e.keptSections)}` : "";
         return {
-          confirm: `The ${label(e.primary)} instructions in docs/agents/issue-tracker.md were edited by hand. Making ${label(change.primary)} the primary source replaces them with its template, and those edits are lost. Sections added after them are kept.`
+          confirm: `The ${label(e.primary)} instructions in docs/agents/issue-tracker.md were edited by hand. Making ${label(change.primary)} the primary source removes every section of the ${label(e.primary)} template, wherever it stands in the file, with those edits, and writes its own template instead.${kept} Additional sources stay as they are.`
         };
       }
       throw e;
     }
     await gh?.setupLabels();
-    return { config: configAnswer(changed) };
+    const { keptSections, ...next } = changed;
+    if (keptSections.length === 0) return { config: configAnswer(next) };
+    return { config: configAnswer(next), warning: `Changed the primary source. ${keptText(config.primary, keptSections)}` };
   },
   "/config/detect": async (_body, dir, deps2) => ({ remote: await detectRemote(dir, deps2.exec) }),
   /** `errors`: one per source that failed (SourceError); the other sources' tasks are still listed. */
