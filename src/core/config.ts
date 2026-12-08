@@ -234,80 +234,114 @@ export const writeConfig = async (root: string, tracker: SourceId): Promise<void
 /** One change of the project's sources: Settings → Sources and `task-board init --add/--remove/--primary`. */
 export type SourceChange = { add: SourceId } | { remove: SourceId } | { primary: SourceId };
 
+/** `titles` quoted and comma-separated, for messages. */
+export const quotedTitles = (titles: readonly string[]): string => titles.map((t) => `"${t}"`).join(', ');
+
+/** The warning after a primary change away from `old` that kept the sections `kept` (added by hand). */
+export const keptSectionsWarning = (old: SourceId, kept: readonly string[]): string =>
+  `kept the sections added by hand to ${ISSUE_TRACKER} (${quotedTitles(kept)}); they may still describe ${old}, so review them`;
+
 /**
  * A primary change would drop a primary template that was edited by hand (the file does not start
- * with Matt's template for it). The caller asks the user and retries with `force`.
+ * with Matt's template for it, or repeats one of its sections further down). The caller asks the
+ * user and retries with `force`.
  */
 export class EditedTemplateError extends TrackerError {
   /** The primary source whose edited template would be replaced. */
   public primary: SourceId;
+  /** The sections added by hand (titles the old template does not have), which the change keeps. */
+  public keptSections: string[];
 
-  constructor(primary: SourceId) {
+  constructor(primary: SourceId, keptSections: string[]) {
+    const kept =
+      keptSections.length === 0
+        ? 'No sections were added by hand'
+        : `These sections were added by hand and are kept, but may still describe ${primary}; review them afterwards: ${quotedTitles(keptSections)}`;
     super(
       'INVALID',
-      `The ${primary} template in ${ISSUE_TRACKER} was edited by hand; changing the primary source replaces that template (its own sections) with the new one, and the edits in it are lost. The sections added after it are kept, and so is ## ${ADDITIONAL}. Run it again with force (--force) to go ahead.`,
+      `The ${primary} template in ${ISSUE_TRACKER} was edited by hand. Changing the primary source removes every section with a title from the ${primary} template, wherever they stand in the file, together with the edits in them, and writes the new template in their place. ${kept}. ## ${ADDITIONAL} is kept as it is. Run it again with force (--force) to go ahead.`,
     );
     this.name = 'EditedTemplateError';
     this.primary = primary;
+    this.keptSections = keptSections;
   }
 }
 
 const sourceOf = (change: SourceChange): SourceId => ('add' in change ? change.add : 'remove' in change ? change.remove : change.primary);
 
+/** A level 1-2 section of a markdown text: its title (null for text before the first heading) and its raw text. */
+type Section = { title: string | null; text: string };
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
+/** `text` cut at its level 1-2 headings (outside code fences); joining the texts gives `text` back. */
+const sections = (text: string): Section[] => {
+  const out: Section[] = [{ title: null, text: '' }];
+  let fence: string | null = null;
+  for (const line of text.split(/(?<=\n)/)) {
+    const f = FENCE.exec(line)?.[1];
+    if (f !== undefined && (fence === null || (f[0] === fence[0] && f.length >= fence.length))) fence = fence === null ? f : null;
+    else if (fence === null && SECTION_END.test(line)) out.push({ title: HEADING.exec(line.replace(/\r?\n$/, ''))?.[1] ?? line.trim(), text: '' });
+    out[out.length - 1]!.text += line;
+  }
+  return out;
+};
+
 /**
- * The issue-tracker.md text after `change`. Adding or removing rewrites only the Additional sources
- * section. A new primary source swaps the template: text after the old template (sections added by
- * hand) is kept; a template edited by hand is replaced only with `force`, else EditedTemplateError.
+ * The issue-tracker.md text after `change`, and the sections added by hand that a primary change
+ * kept. Adding or removing rewrites only the Additional sources section. A new primary source swaps
+ * the template: every section titled as one of the old template's goes, wherever it stands; the
+ * other sections (added by hand) are kept after the new template and reported. A template edited by
+ * hand is replaced only with `force`, else EditedTemplateError.
  */
-const changedText = (text: string, config: ProjectConfig, change: SourceChange, force: boolean): string => {
+const changedText = (text: string, config: ProjectConfig, change: SourceChange, force: boolean): { text: string; keptSections: string[] } => {
   const others = config.sources.filter((id) => id !== config.primary);
-  if ('add' in change) return withAdditionalSources(text, others.includes(change.add) || change.add === config.primary ? others : [...others, change.add]);
+  const only = (next: string) => ({ text: next, keptSections: [] });
+  if ('add' in change) return only(withAdditionalSources(text, others.includes(change.add) || change.add === config.primary ? others : [...others, change.add]));
   if ('remove' in change) {
     if (change.remove === config.primary) {
       throw new TrackerError('INVALID', `${change.remove} is the primary source; make another source primary before removing it`);
     }
-    return withAdditionalSources(text, others.filter((id) => id !== change.remove));
+    return only(withAdditionalSources(text, others.filter((id) => id !== change.remove)));
   }
   const primary = change.primary;
-  if (primary === config.primary) return text;
+  if (primary === config.primary) return only(text);
   const rest = [config.primary, ...others].filter((id) => id !== primary);
   const { before, after, notes } = splitAdditional(text);
   const base = assemble(before, after, [], '');
   const old = TEMPLATES[config.primary];
-  if (!base.startsWith(old) && !force) throw new EditedTemplateError(config.primary);
-  const kept = base.startsWith(old) ? base.slice(old.length) : `\n${base.slice(templateEnd(base, old))}`;
-  return assemble(`${TEMPLATES[primary]}${kept}`, '', rest, notes);
+  const own = new Set(sections(old).flatMap((s) => (s.title === null ? [] : [s.title])));
+  // The first heading names the tracker (readConfig reads it), so it and any text before it go with
+  // the old template even when edited.
+  const kept = sections(base)
+    .slice(2)
+    .filter((s) => !own.has(s.title!));
+  const keptSections = kept.map((s) => s.title!);
+  const pristine = base.startsWith(old) && sections(base.slice(old.length)).every((s) => s.title === null || !own.has(s.title));
+  if (!pristine && !force) throw new EditedTemplateError(config.primary, keptSections);
+  const tail = kept.map((s) => s.text).join('');
+  return { text: assemble(`${TEMPLATES[primary]}${tail === '' ? '' : `\n${tail}`}`, '', rest, notes), keptSections };
 };
 
-/** Level 1-2 heading lines of a markdown text, as their titles. */
-const sectionTitles = (text: string): Set<string> =>
-  new Set(text.split('\n').flatMap((l) => (SECTION_END.test(l) ? [HEADING.exec(l)?.[1] ?? l] : [])));
-
-/**
- * Where a hand-edited copy of `template` ends in `text`: at the first level 1-2 heading the template
- * does not have (a section added after it), else at the end.
- */
-const templateEnd = (text: string, template: string): number => {
-  const own = sectionTitles(template);
-  let at = 0;
-  for (const line of text.split('\n')) {
-    if (at > 0 && SECTION_END.test(line) && !own.has(HEADING.exec(line)?.[1] ?? line)) return at;
-    at += line.length + 1;
-  }
-  return text.length;
+/** What changeSources answers: the new config and the sections added by hand a primary change kept. */
+export type SourcesChanged = ProjectConfig & {
+  /**
+   * Titles of the sections a primary change kept because the old template does not have them (added
+   * by hand; they may still describe the old tracker). Always empty for adding or removing a source.
+   */
+  keptSections: string[];
 };
 
 /**
  * Applies `change` to `root`'s issue-tracker.md and answers the new config. Removing a source deletes
  * nothing: its files or issues stay, the board only stops showing them.
  */
-export const changeSources = async (root: string, change: SourceChange, opts: { force?: boolean } = {}): Promise<ProjectConfig> => {
+export const changeSources = async (root: string, change: SourceChange, opts: { force?: boolean } = {}): Promise<SourcesChanged> => {
   const id = sourceOf(change);
   if (!isSourceId(id)) throw unknownSource(String(id));
   const config = await readConfig(root);
   const path = join(root, ISSUE_TRACKER);
   const text = await readFile(path, 'utf8');
   const next = changedText(text, config, change, opts.force === true);
-  if (next !== text) await writeFile(path, next);
-  return readConfig(root);
+  if (next.text !== text) await writeFile(path, next.text);
+  return { ...(await readConfig(root)), keptSections: next.keptSections };
 };

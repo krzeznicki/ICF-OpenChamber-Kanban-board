@@ -8,6 +8,7 @@ import { readSessionEventRequest, SESSION_EVENTS_PATH, type GuestSessionEventReq
 import {
   changeSources,
   EditedTemplateError,
+  quotedTitles,
   readConfig,
   readLabels,
   SOURCE_IDS,
@@ -443,6 +444,7 @@ const POST: Record<string, Route> = {
    * Settings → Sources: `change` is `{add}`, `{remove}` or `{primary}` with a source id; the same file
    * as `task-board init --add/--remove/--primary`. A primary change over a template edited by hand
    * answers `{confirm: message}` and writes nothing; the panel asks and sends it again with `force`.
+   * A primary change that kept sections added by hand also answers `warning`, naming them.
    * A newly added GitHub source is checked (remote, gh) first and gets its labels, as in /config/init.
    */
   '/config/sources': async (body, dir, deps) => {
@@ -455,20 +457,25 @@ const POST: Record<string, Route> = {
       if ((await detectRemote(dir, deps.exec)) === null) throw new TrackerError('INVALID', 'This folder has no GitHub remote; add one first');
       await gh.preflight();
     }
-    let changed: ProjectConfig;
+    const label = (id: SourceId): string => sourceInfo(id).label;
+    const keptText = (old: SourceId, kept: readonly string[]): string =>
+      `These sections were added by hand and are kept: ${quotedTitles(kept)}. They may still describe ${label(old)}; review them.`;
+    let changed: Awaited<ReturnType<typeof changeSources>>;
     try {
       changed = await changeSources(dir, change, { force });
     } catch (e) {
       if (e instanceof EditedTemplateError) {
-        const label = (id: SourceId): string => sourceInfo(id).label;
+        const kept = e.keptSections.length > 0 ? ` ${keptText(e.primary, e.keptSections)}` : '';
         return {
-          confirm: `The ${label(e.primary)} instructions in docs/agents/issue-tracker.md were edited by hand. Making ${label((change as { primary: SourceId }).primary)} the primary source replaces them with its template, and those edits are lost. Sections added after them are kept.`,
+          confirm: `The ${label(e.primary)} instructions in docs/agents/issue-tracker.md were edited by hand. Making ${label((change as { primary: SourceId }).primary)} the primary source removes every section of the ${label(e.primary)} template, wherever it stands in the file, with those edits, and writes its own template instead.${kept} Additional sources stay as they are.`,
         };
       }
       throw e;
     }
     await gh?.setupLabels();
-    return { config: configAnswer(changed) };
+    const { keptSections, ...next } = changed;
+    if (keptSections.length === 0) return { config: configAnswer(next) };
+    return { config: configAnswer(next), warning: `Changed the primary source. ${keptText(config.primary, keptSections)}` };
   },
   '/config/detect': async (_body, dir, deps) => ({ remote: await detectRemote(dir, deps.exec) }),
   /** `errors`: one per source that failed (SourceError); the other sources' tasks are still listed. */
