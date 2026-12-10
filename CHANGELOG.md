@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- **Phone and iPad.** The rail panel and the full-screen page declare `"mobile": true`, so the OpenChamber mobile app shows the board (a workspace tab and a page under More). `src/panel/device.ts` writes the host's `ctx.device` hints on every ready as `data-device-form-factor`, `data-device-pointer` and `--kb-safe-*` / `--kb-keyboard`; an absent or malformed hint removes its hook. On a phone (or below 600 px wide) the columns stack and Add task / the task modal / the detail sheet fill the screen; on a tablet the columns snap while scrolling sideways. On a coarse pointer controls are at least 44 px and fields use 16 px text. Cards use `touch-action: manipulation` instead of `none`, so a finger scrolls the board; a touch press never starts a drag and a tap still opens the card (State / Move to change the column). Mouse and pen drag as before.
+
 ## 1.0.2
 
 - **Blockers across features**: a local task (a feature or a ticket) can be blocked by any other local task, in any feature, and a feature can be blocked too. A blocker in the same feature stays a bare number in the file (`Blocked by: 02`); one elsewhere is written as its full id (`Blocked by: .scratch/other/issues/03-x.md`). A ticket and its own feature cannot block each other, and a cycle across features is refused. Blockers never cross sources: a local task and a GitHub issue cannot block each other.

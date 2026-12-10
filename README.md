@@ -46,6 +46,12 @@ OpenChamber asks you to approve the extension's permissions; [docs/permissions.m
 
 The board opens from the **Kanban Board** icon in the side rail (<img src="docs/screenshots/rail-icon.png" alt="Kanban Board icon" width="24" align="center">), or full screen from the sidebar's Extension pages menu.
 
+### On a phone or iPad
+
+The panel and the full-screen page are marked as laid out for a phone (`"mobile": true`, OpenChamber 2.7.1+), so the OpenChamber mobile app shows the board for the server it is paired with: the same tasks as on the desktop, because the board's service runs on that server. On a phone the board is a **Kanban Board** tab in the workspace (after Work status, Git, Files, Terminal…; order and hide it in **Settings → General → Workspace panel tabs**) and a full-screen page under **More** in the sessions list.
+
+On a phone the columns stack one under another; on an iPad they stay side by side and scroll sideways. A finger scrolls the board and a tap opens a task, where **State** and **Move to** change its column (dragging a card works with a mouse, pen or trackpad only). Add task and the task modal fill the screen on a phone, controls are at least 44 px tall and fields use 16 px text so iOS does not zoom on focus. Layout follows the host's device hints (`src/panel/device.ts`: form factor, coarse pointer, safe areas, on-screen keyboard), with width and `(pointer: coarse)` rules as the fallback.
+
 ## Quick start
 
 1. Open a project. If it has no `docs/agents/issue-tracker.md`, the board asks where tasks should live: **Local** (`.scratch/` files) or **GitHub** (Issues, needs `gh` 2.94 or later).
