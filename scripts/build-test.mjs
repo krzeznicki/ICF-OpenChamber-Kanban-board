@@ -40,7 +40,7 @@ try {
   const pkg = testManifest(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')), sha);
   writeFileSync(join(stage, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
-  for (const folder of readdirSync(join(root, 'skills'))) {
+  for (const folder of readdirSync(join(root, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)) {
     const skill = testSkill(folder, readFileSync(join(root, 'skills', folder, 'SKILL.md'), 'utf8'));
     mkdirSync(join(stage, 'skills', skill.folder), { recursive: true });
     writeFileSync(join(stage, 'skills', skill.folder, 'SKILL.md'), skill.text);

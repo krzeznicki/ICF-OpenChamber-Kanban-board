@@ -1648,7 +1648,7 @@
     return `
 .oc-sdk[data-tone="${name}"], .oc-sdk [data-tone="${name}"] { --oc-sdk-tone: ${color}; --oc-sdk-tone-text: ${v(`${name}-text`, "inherit")}; }`;
   };
-  var len = (px) => `calc(${px}rem / 14)`;
+  var len = (px2) => `calc(${px2}rem / 14)`;
   var UI_SIZE_CSS = `
 .oc-sdk { box-sizing: border-box; font-size: 0.875rem; line-height: 1.45; }
 .oc-sdk *, .oc-sdk *::before, .oc-sdk *::after { box-sizing: border-box; }
@@ -2286,7 +2286,7 @@ ${GUEST_UI_LOOK_CSS}`;
       for (const option of options) {
         listbox.append(createOption(uid, "option", { ...option, selected: option.id === props.value }, {
           hover: () => setActive(option.id),
-          pick: () => pick(option.id)
+          pick: () => pick2(option.id)
         }));
       }
       setActive(options.some((option) => option.id === activeId) ? activeId : options[0]?.id ?? null);
@@ -2314,7 +2314,7 @@ ${GUEST_UI_LOOK_CSS}`;
       trigger.setAttribute("aria-expanded", "true");
       focusOwner().focus();
     };
-    const pick = (id) => {
+    const pick2 = (id) => {
       close();
       trigger.focus();
       if (id !== props.value)
@@ -2340,7 +2340,7 @@ ${GUEST_UI_LOOK_CSS}`;
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (activeId)
-          pick(activeId);
+          pick2(activeId);
       } else if (event.key === "Escape") {
         event.preventDefault();
         close();
@@ -3216,6 +3216,42 @@ ${GUEST_UI_LOOK_CSS}`;
     }
     return board2;
   };
+
+  // src/panel/device.ts
+  var FORM_FACTORS = ["phone", "tablet", "desktop"];
+  var POINTERS = ["coarse", "fine"];
+  var MAX_PX = 4096;
+  var DEVICE_VARS = {
+    top: "--kb-safe-top",
+    right: "--kb-safe-right",
+    bottom: "--kb-safe-bottom",
+    left: "--kb-safe-left",
+    keyboard: "--kb-keyboard"
+  };
+  var px = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_PX ? `${value}px` : null;
+  var pick = (allowed, value) => typeof value === "string" && allowed.includes(value) ? value : null;
+  var applyDevice = (root, device) => {
+    const d = typeof device === "object" && device !== null ? device : {};
+    const attr = (name, value) => {
+      if (value === null) root.removeAttribute(name);
+      else root.setAttribute(name, value);
+    };
+    attr("data-device-form-factor", pick(FORM_FACTORS, d.formFactor));
+    attr("data-device-pointer", pick(POINTERS, d.pointer));
+    const insets = typeof d.insets === "object" && d.insets !== null ? d.insets : {};
+    const vars = [
+      [DEVICE_VARS.top, px(insets.top)],
+      [DEVICE_VARS.right, px(insets.right)],
+      [DEVICE_VARS.bottom, px(insets.bottom)],
+      [DEVICE_VARS.left, px(insets.left)],
+      [DEVICE_VARS.keyboard, px(d.keyboard)]
+    ];
+    for (const [name, value] of vars) {
+      if (value === null) root.style.removeProperty(name);
+      else root.style.setProperty(name, value);
+    }
+  };
+  var pointerCanDrag = (pointerType) => pointerType !== "touch";
 
   // src/panel/link.ts
   var isOrAbove = (id, from, tasks) => {
@@ -6299,7 +6335,7 @@ ${ref}`,
     const copy = () => COPY[kind()];
     const parentOptions = () => [{ id: NONE2, label: copy().noParent }, ...parentChoices(tasks())];
     const types = model.types.filter((t) => t !== MODEL_PICK);
-    const pick = model.suggest ? [{ id: MODEL_PICK, label: "Let the model pick", hint: "Small Model, after the task is created" }] : [];
+    const pick2 = model.suggest ? [{ id: MODEL_PICK, label: "Let the model pick", hint: "Small Model, after the task is created" }] : [];
     const initial = { ...d };
     let busy = false;
     let finished = false;
@@ -6369,7 +6405,7 @@ ${ref}`,
     const typeSelect = mountSelect(typeSlot, {
       label: "Type",
       value: d.type,
-      options: [...pick, { id: NONE2, label: "No type" }, ...types.map((t) => ({ id: t, label: t }))],
+      options: [...pick2, { id: NONE2, label: "No type" }, ...types.map((t) => ({ id: t, label: t }))],
       onChange: (id) => {
         d.type = id;
         typeSelect.update({ value: id });
@@ -6380,7 +6416,7 @@ ${ref}`,
       label: "State",
       value: d.state,
       options: [
-        ...pick,
+        ...pick2,
         ...CREATE_STATES.map((s) => {
           const label = model.labels[s];
           return { id: s, label: s, ...label !== void 0 && label !== s ? { hint: label } : {} };
@@ -13268,11 +13304,11 @@ ${ref}`,
           hintLastChild(actions, "task.addSubtask", "Add sub-task");
         } else {
           const open2 = adder;
-          const pick = el5("div", "kb-add-sub-modes");
+          const pick2 = el5("div", "kb-add-sub-modes");
           const cancel = el5("div", "kb-add-sub-cancel");
-          adderHead.append(pick, cancel);
+          adderHead.append(pick2, cancel);
           if (modes.length > 1) {
-            const tabs = mountTabs(pick, {
+            const tabs = mountTabs(pick2, {
               items: [
                 { id: "new", label: "New task" },
                 { id: "existing", label: "Existing tasks", count: existing }
@@ -13285,7 +13321,7 @@ ${ref}`,
             });
             adderDisposers.push(tabs.dispose);
           } else {
-            pick.append(el5("h3", "kb-settings-heading", open2.mode === "new" ? "New sub-task" : "Existing tasks"));
+            pick2.append(el5("h3", "kb-settings-heading", open2.mode === "new" ? "New sub-task" : "Existing tasks"));
           }
           adderDisposers.push(
             mountButton(cancel, {
@@ -13672,7 +13708,8 @@ ${ref}`,
           x: e.clientX,
           y: e.clientY,
           buttons: e.buttons,
-          canDrag: press === null || callbacks.canDrag(press.taskId)
+          // A finger scrolls instead (touch-action lets the browser pan); a tap still opens the card.
+          canDrag: press === null || pointerCanDrag(e.pointerType) && callbacks.canDrag(press.taskId)
         },
         { x: e.clientX, y: e.clientY }
       );
@@ -15291,7 +15328,7 @@ ${listKey(projects)}`;
         row.setAttribute("aria-selected", String(i === active2));
         row.textContent = s.label;
         row.addEventListener("mousedown", (e) => e.preventDefault());
-        row.addEventListener("click", () => pick(s));
+        row.addEventListener("click", () => pick2(s));
         list2.append(row);
       });
     };
@@ -15306,7 +15343,7 @@ ${listKey(projects)}`;
       active2 = -1;
       paint2();
     };
-    const pick = (s) => {
+    const pick2 = (s) => {
       deps.apply(s.text);
       input.setSelectionRange(s.caret, s.caret);
       active2 = -1;
@@ -15323,7 +15360,7 @@ ${listKey(projects)}`;
         const s = items[active2];
         if (s === void 0) return;
         e.preventDefault();
-        pick(s);
+        pick2(s);
       } else if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -15417,16 +15454,16 @@ ${listKey(projects)}`;
         sourceControl = null;
         sourceSlot.replaceChildren();
         if (switcher !== null) {
-          const pick = (id) => {
+          const pick2 = (id) => {
             sourceControl?.set(id);
             callbacks.onSource(id);
           };
           const first = view ?? switcher.options[0].value;
           if (switcher.kind === "segments") {
-            const tabs = mountTabs(sourceSlot, { items: switcher.options.map((o) => ({ id: o.value, label: o.label })), activeId: first, onChange: pick, trackBackground: true });
+            const tabs = mountTabs(sourceSlot, { items: switcher.options.map((o) => ({ id: o.value, label: o.label })), activeId: first, onChange: pick2, trackBackground: true });
             sourceControl = { key, set: (v2) => tabs.update({ activeId: v2 }), dispose: tabs.dispose };
           } else {
-            const select = mountSelect(sourceSlot, { value: first, options: switcher.options.map((o) => ({ id: o.value, label: o.label })), onChange: pick });
+            const select = mountSelect(sourceSlot, { value: first, options: switcher.options.map((o) => ({ id: o.value, label: o.label })), onChange: pick2 });
             sourceControl = { key, set: (v2) => select.update({ value: v2 }), dispose: select.dispose };
           }
         }
@@ -16760,7 +16797,7 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
 .kb-wizard-body { margin: 0; color: var(--oc-muted); font-size: 0.9em; }
 .kb-wizard-actions { display: flex; justify-content: flex-end; }
 .kb-loading { display: flex; justify-content: center; padding: 2rem 0; }
-.kb-card { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.kb-card { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .kb-card:focus-visible { outline: 2px solid var(--oc-focus); outline-offset: 1px; }
 /* The Selected card (keyboard navigation): marked also while focus is elsewhere, e.g. in the search field. */
 .kb-card.is-selected { border-color: var(--oc-focus); }
@@ -16925,6 +16962,38 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
 .kb-sub-row-action { flex: 0 0 auto; }
 :root[data-oc-surface="panel"] .kb-columns { flex-direction: column; align-items: stretch; overflow-x: visible; }
 :root[data-oc-surface="panel"] .kb-column { flex: 0 0 auto; min-width: 0; }
+/* Phone and iPad. device.ts writes the host's device hints on <html>; without them (older host,
+   desktop) the width and (pointer: coarse) media rules below still apply. */
+.kb { padding: max(0.75rem, var(--kb-safe-top, 0px)) max(0.75rem, var(--kb-safe-right, 0px))
+  calc(0.75rem + var(--kb-safe-bottom, 0px) + var(--kb-keyboard, 0px)) max(0.75rem, var(--kb-safe-left, 0px)); }
+html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboard, 0px)); -webkit-text-size-adjust: 100%; }
+.kb-sheet, .kb-modal { padding-bottom: calc(1rem + var(--kb-safe-bottom, 0px) + var(--kb-keyboard, 0px)); }
+:root[data-device-form-factor="phone"] .kb-columns { flex-direction: column; align-items: stretch; overflow-x: visible; }
+:root[data-device-form-factor="phone"] .kb-column { flex: 0 0 auto; min-width: 0; }
+:root[data-device-form-factor="phone"] .kb-project { max-width: none; }
+:root[data-device-form-factor="phone"] .kb-modal-backdrop { padding: 0; }
+:root[data-device-form-factor="phone"] .kb-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
+  padding-left: max(0.75rem, var(--kb-safe-left, 0px)); padding-right: max(0.75rem, var(--kb-safe-right, 0px)); }
+:root[data-device-form-factor="phone"] .kb-sheet { width: 100%; border-left: 0; padding-top: max(1rem, var(--kb-safe-top, 0px)); }
+:root[data-device-form-factor="tablet"] .kb-columns { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+:root[data-device-form-factor="tablet"] .kb-column { scroll-snap-align: start; }
+@media (max-width: 600px) {
+  .kb-columns { flex-direction: column; align-items: stretch; overflow-x: visible; }
+  .kb-column { flex: 0 0 auto; min-width: 0; }
+  .kb-project { max-width: none; }
+  .kb-modal-backdrop { padding: 0; }
+  .kb-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; padding-left: 0.75rem; padding-right: 0.75rem; }
+  .kb-sheet { width: 100%; border-left: 0; }
+}
+/* A finger needs 44px targets and 16px text in fields (smaller text makes iOS zoom on focus). */
+:root[data-device-pointer="coarse"] :is(button, select, [role="button"], input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+:root[data-device-pointer="coarse"] :is(input, select, textarea) { font-size: 16px; }
+:root[data-device-pointer="coarse"] .kb-card { cursor: pointer; }
+:root[data-device-pointer="coarse"] .kb-section-head { padding: 0.875rem 0; }
+@media (pointer: coarse) {
+  :root:not([data-device-pointer="fine"]) :is(button, select, [role="button"], input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+  :root:not([data-device-pointer="fine"]) :is(input, select, textarea) { font-size: 16px; }
+}
 `;
   var injected = false;
   var injectStyles = () => {
@@ -18209,6 +18278,7 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
   var mounted = false;
   host.onReady((ctx) => {
     applyHostReady(ctx, document.documentElement);
+    applyDevice(document.documentElement, ctx.device);
     if (ctx.surface === "background") return;
     if (mounted) return;
     mounted = true;

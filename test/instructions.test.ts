@@ -19,7 +19,9 @@ test('package.json contributes the skills folder and instructions', () => {
 });
 
 test('the four skills exist with matching name/description frontmatter and under 40 lines', () => {
-  assert.deepEqual(readdirSync(`${root}skills`).sort(), SKILLS);
+  // Folders only: Finder's .DS_Store is not a skill.
+  const folders = readdirSync(`${root}skills`, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  assert.deepEqual(folders.sort(), SKILLS);
   for (const name of SKILLS) {
     const text = readFileSync(`${root}skills/${name}/SKILL.md`, 'utf8');
     const front = /^---\n([\s\S]*?)\n---\n/.exec(text);

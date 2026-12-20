@@ -14,6 +14,7 @@
 import type { Column } from '../columns.ts';
 import { insertionBefore, linksAt, step, type DragEffect, type DragInput, type Press } from '../drag.ts';
 import type { MarkHow } from '../marks.ts';
+import { pointerCanDrag } from '../device.ts';
 
 const COLUMNS: readonly string[] = ['backlog', 'ready', 'in_progress', 'review', 'done'];
 
@@ -211,7 +212,8 @@ export const attachDrag = (container: HTMLElement, callbacks: DragCallbacks): ((
         x: e.clientX,
         y: e.clientY,
         buttons: e.buttons,
-        canDrag: press === null || callbacks.canDrag(press.taskId),
+        // A finger scrolls instead (touch-action lets the browser pan); a tap still opens the card.
+        canDrag: press === null || (pointerCanDrag(e.pointerType) && callbacks.canDrag(press.taskId)),
       },
       { x: e.clientX, y: e.clientY },
     );

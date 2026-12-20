@@ -102,7 +102,7 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
 .kb-wizard-body { margin: 0; color: var(--oc-muted); font-size: 0.9em; }
 .kb-wizard-actions { display: flex; justify-content: flex-end; }
 .kb-loading { display: flex; justify-content: center; padding: 2rem 0; }
-.kb-card { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.kb-card { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .kb-card:focus-visible { outline: 2px solid var(--oc-focus); outline-offset: 1px; }
 /* The Selected card (keyboard navigation): marked also while focus is elsewhere, e.g. in the search field. */
 .kb-card.is-selected { border-color: var(--oc-focus); }
@@ -267,6 +267,38 @@ html, body { margin: 0; padding: 0; background: var(--oc-bg); color: var(--oc-fg
 .kb-sub-row-action { flex: 0 0 auto; }
 :root[data-oc-surface="panel"] .kb-columns { flex-direction: column; align-items: stretch; overflow-x: visible; }
 :root[data-oc-surface="panel"] .kb-column { flex: 0 0 auto; min-width: 0; }
+/* Phone and iPad. device.ts writes the host's device hints on <html>; without them (older host,
+   desktop) the width and (pointer: coarse) media rules below still apply. */
+.kb { padding: max(0.75rem, var(--kb-safe-top, 0px)) max(0.75rem, var(--kb-safe-right, 0px))
+  calc(0.75rem + var(--kb-safe-bottom, 0px) + var(--kb-keyboard, 0px)) max(0.75rem, var(--kb-safe-left, 0px)); }
+html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboard, 0px)); -webkit-text-size-adjust: 100%; }
+.kb-sheet, .kb-modal { padding-bottom: calc(1rem + var(--kb-safe-bottom, 0px) + var(--kb-keyboard, 0px)); }
+:root[data-device-form-factor="phone"] .kb-columns { flex-direction: column; align-items: stretch; overflow-x: visible; }
+:root[data-device-form-factor="phone"] .kb-column { flex: 0 0 auto; min-width: 0; }
+:root[data-device-form-factor="phone"] .kb-project { max-width: none; }
+:root[data-device-form-factor="phone"] .kb-modal-backdrop { padding: 0; }
+:root[data-device-form-factor="phone"] .kb-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
+  padding-left: max(0.75rem, var(--kb-safe-left, 0px)); padding-right: max(0.75rem, var(--kb-safe-right, 0px)); }
+:root[data-device-form-factor="phone"] .kb-sheet { width: 100%; border-left: 0; padding-top: max(1rem, var(--kb-safe-top, 0px)); }
+:root[data-device-form-factor="tablet"] .kb-columns { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+:root[data-device-form-factor="tablet"] .kb-column { scroll-snap-align: start; }
+@media (max-width: 600px) {
+  .kb-columns { flex-direction: column; align-items: stretch; overflow-x: visible; }
+  .kb-column { flex: 0 0 auto; min-width: 0; }
+  .kb-project { max-width: none; }
+  .kb-modal-backdrop { padding: 0; }
+  .kb-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; padding-left: 0.75rem; padding-right: 0.75rem; }
+  .kb-sheet { width: 100%; border-left: 0; }
+}
+/* A finger needs 44px targets and 16px text in fields (smaller text makes iOS zoom on focus). */
+:root[data-device-pointer="coarse"] :is(button, select, [role="button"], input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+:root[data-device-pointer="coarse"] :is(input, select, textarea) { font-size: 16px; }
+:root[data-device-pointer="coarse"] .kb-card { cursor: pointer; }
+:root[data-device-pointer="coarse"] .kb-section-head { padding: 0.875rem 0; }
+@media (pointer: coarse) {
+  :root:not([data-device-pointer="fine"]) :is(button, select, [role="button"], input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+  :root:not([data-device-pointer="fine"]) :is(input, select, textarea) { font-size: 16px; }
+}
 `;
 
 let injected = false;

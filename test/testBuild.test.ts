@@ -84,7 +84,7 @@ test('testSkill rejects a mismatched name, missing frontmatter or a foreign fold
 });
 
 test('testSkill works on every real skill and keeps the frontmatter single-line', () => {
-  for (const folder of readdirSync(join(root, 'skills'))) {
+  for (const folder of readdirSync(join(root, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)) {
     const { folder: renamed, text } = testSkill(folder, readFileSync(join(root, 'skills', folder, 'SKILL.md'), 'utf8'));
     assert.match(renamed, /^kanban-test-(create|next|start|status)$/);
     assert.ok(text.startsWith(`---\nname: ${renamed}\ndescription: Kanban TEST (development build)`), renamed);

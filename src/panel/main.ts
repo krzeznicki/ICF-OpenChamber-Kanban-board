@@ -20,6 +20,7 @@ import { ApiError, createApi, type Api, type ConfigResult, type ProjectConfig, t
 import { listedBoard, sourceBanners } from './sourceBanner.ts';
 import { applyOrder, forgetInOrder, pruneOrder, renameInOrder, reorder } from './order.ts';
 import { COLUMNS, groupTasks, pruneArchived, resolveSession, sessionForTask, sessionTarget, type Column, type SessionLookup } from './columns.ts';
+import { applyDevice } from './device.ts';
 import { createEditor, type Editor } from './edit.ts';
 import { EMPTY_SETS, listPresets, type Preset, type StoredSets } from './presets.ts';
 import {
@@ -1606,6 +1607,8 @@ host.onResolve(async () => {
 let mounted = false;
 host.onReady((ctx) => {
   applyHostReady(ctx, document.documentElement);
+  // Re-sent on rotation and keyboard changes: phone/iPad layout hooks (device.ts).
+  applyDevice(document.documentElement, ctx.device);
   // A hidden frame loaded only to answer a slash command: no board to draw or poll.
   if (ctx.surface === 'background') return;
   if (mounted) return;
