@@ -13,6 +13,7 @@ import {
   CREATE_STATES,
   blockerChoices,
   canHaveSubtasks,
+  draftState,
   draftSubtasks,
   draftType,
   emptyDraft,
@@ -65,7 +66,7 @@ export type AddModalStart = {
   projectId: string;
   presets: Preset[];
   /** What a new task of this type would start with, with or without sub-tasks. */
-  inherited: (type: string | null, subtasks: boolean) => StartOptions;
+  inherited: (type: string | null, state: TaskState | null, subtasks: boolean) => StartOptions;
   summaryLanguage: string;
 };
 
@@ -231,6 +232,7 @@ export const openAddModal = (
     onChange: (id) => {
       d.state = id as TaskState | typeof MODEL_PICK;
       stateSelect.update({ value: id });
+      drawStart(); // the state's preset (presetByState) changes the inherited one
     },
   });
   /** The Source select (All only): a new source re-scopes everything picked so far. */
@@ -442,7 +444,7 @@ export const openAddModal = (
   };
   const drawStart = (): void => {
     const s = start;
-    const inherited = s === null ? null : s.inherited(draftType(d), draftSubtasks(d, kind()));
+    const inherited = s === null ? null : s.inherited(draftType(d), draftState(d), draftSubtasks(d, kind()));
     const key =
       s === null ? 'loading' : JSON.stringify([s.projectId, inherited, s.summaryLanguage, s.presets.map((p) => [p.id, p.name])]);
     lockStart();

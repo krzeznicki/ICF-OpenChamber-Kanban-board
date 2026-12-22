@@ -15,9 +15,10 @@ import {
   type SettingsStorage,
 } from '../src/panel/settings.ts';
 import { BUILTIN_PRESETS } from '../src/panel/presets.ts';
+import type { TaskState } from '../src/core/types.ts';
 
-/** What resolveStart reads: the type, and whether the task has sub-tasks on the board. */
-const task = (type: string | null, subtasks = false) => ({ type, subtasks });
+/** What resolveStart reads: the type, the state (none by default), and whether the task has sub-tasks on the board. */
+const task = (type: string | null, subtasks = false, state: TaskState | null = null) => ({ type, state, subtasks });
 
 // --- resolveSettings ---
 
@@ -208,6 +209,39 @@ test('a task without sub-tasks (a local spec.md too) takes its type preset; rese
   const mine = resolveSettings({ presetByType: { bug: 'triage' } }, {});
   assert.equal(resolveStart(mine, task('bug'), {}).presetId, 'triage');
   assert.equal(resolveStart(s, task('bug'), { presetId: 'orchestrate' }).presetId, 'orchestrate');
+});
+
+test('presetByState: needs-triage and needs-info default to triage, every other state is unset', () => {
+  assert.deepEqual(resolveSettings({}, {}).presetByState, { 'needs-triage': 'triage', 'needs-info': 'triage' });
+});
+
+test('presetByState: layers merge field by field; unknown states and blank ids are dropped', () => {
+  const s = resolveSettings(
+    { presetByState: { 'ready-for-human': 'plan', bogus: 'plan' } },
+    { presetByState: { 'needs-triage': 'implement', 'ready-for-agent': '  ' } },
+  );
+  assert.deepEqual(s.presetByState, { 'needs-triage': 'implement', 'needs-info': 'triage', 'ready-for-human': 'plan' });
+  assert.deepEqual(parseSettings({ presetByState: { bogus: 'plan', 'ready-for-agent': '' } }), {});
+  assert.deepEqual(parseSettings({ presetByState: 'nope' }), {});
+});
+
+test('the state preset wins over the type; an unset state goes by type', () => {
+  const s = resolveSettings({}, {});
+  assert.equal(resolveStart(s, task('bug', false, 'needs-triage'), {}).presetId, 'triage');
+  assert.equal(resolveStart(s, task('enhancement', false, 'needs-info'), {}).presetId, 'triage');
+  assert.equal(resolveStart(s, task('bug', false, 'ready-for-agent'), {}).presetId, 'diagnose');
+  assert.equal(resolveStart(s, task('research', false, 'ready-for-human'), {}).presetId, 'plan');
+  assert.equal(resolveStart(s, task('bug', false, null), {}).presetId, 'diagnose');
+  const mine = resolveSettings({ presetByState: { 'ready-for-agent': 'implement-no-questions' } }, {});
+  assert.equal(resolveStart(mine, task('bug', false, 'ready-for-agent'), {}).presetId, 'implement-no-questions');
+});
+
+test('the state preset: the card and sub-tasks still win; a missing id falls back to implement', () => {
+  const s = resolveSettings({}, {});
+  assert.equal(resolveStart(s, task('bug', true, 'needs-triage'), {}).presetId, 'orchestrate');
+  assert.equal(resolveStart(s, task('bug', false, 'needs-triage'), { presetId: 'plan' }).presetId, 'plan');
+  const custom = BUILTIN_PRESETS.filter((p) => p.id !== 'triage');
+  assert.equal(resolveStart(s, task('bug', false, 'needs-triage'), {}, custom).presetId, 'implement');
 });
 
 test('an unknown preset id falls back to implement', () => {

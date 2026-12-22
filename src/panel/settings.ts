@@ -6,6 +6,7 @@ import { parseOverrides, type Overrides } from './keymap.ts';
 import { ORDER_MAX, parseOrder } from './order.ts';
 import { BUILTIN_PRESETS, defaultSetId, effectiveSetId, EMPTY_SETS, isPristineSets, migrateStoredPresets, parseStoredSets, type Preset, type StoredSets } from './presets.ts';
 import { DEFAULT_SUMMARY_PROMPT } from './summaries.ts';
+import { TASK_STATES, type TaskState } from '../core/types.ts';
 
 export type { Preset } from './presets.ts';
 
@@ -24,6 +25,8 @@ export type Settings = {
   maxParallel: number;
   defaults: StartOptions;
   presetByType: Record<string, string>;
+  /** State -> preset id. A state set here wins over the type's preset; keys are TASK_STATES only. */
+  presetByState: Record<string, string>;
   summary: SummarySettings;
   hideChildren: boolean;
   types: string[];
@@ -64,6 +67,8 @@ export const FALLBACK_PRESET_ID = 'implement';
 export const ORCHESTRATE_PRESET_ID = 'orchestrate';
 /** A bug defaults to this preset (unless the user set the bug type); a set without it falls back to Implement (resolveStart). */
 export const DIAGNOSE_PRESET_ID = 'diagnose';
+/** needs-triage and needs-info default to this preset (presetByState). */
+export const TRIAGE_PRESET_ID = 'triage';
 export const LOCATIONS: readonly Location[] = ['worktree', 'project'];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -71,6 +76,8 @@ export const DEFAULT_SETTINGS: Settings = {
   maxParallel: 3,
   defaults: { presetId: 'implement', model: null, agent: null, variant: null, location: 'worktree' },
   presetByType: { enhancement: 'implement', bug: DIAGNOSE_PRESET_ID, research: 'plan' },
+  // Every set has a Triage preset (Matt's /triage, the plain text in the others); other states go by type.
+  presetByState: { 'needs-triage': TRIAGE_PRESET_ID, 'needs-info': TRIAGE_PRESET_ID },
   // Defaults are never stored (only what the user types is), so changing one (Polish until 0.3.1)
   // moves users who never set the field and keeps every explicit choice.
   summary: { auto: true, language: 'English', prompt: DEFAULT_SUMMARY_PROMPT },
@@ -113,6 +120,18 @@ export const parseCardOptions = (raw: unknown): CardOptions => {
   return out;
 };
 
+/** A stored key -> preset id map: keys `keep` refuses and blank ids are dropped; null when nothing is left. */
+const presetMap = (raw: unknown, keep: (key: string) => boolean): Record<string, string> | null => {
+  const r = record(raw);
+  if (r === null) return null;
+  const map: Record<string, string> = {};
+  for (const [key, id] of Object.entries(r)) {
+    const v = text(id);
+    if (keep(key) && v !== undefined) map[key] = v;
+  }
+  return Object.keys(map).length > 0 ? map : null;
+};
+
 /** A stored layer read defensively: anything of the wrong type is dropped, never thrown. */
 export const parseSettings = (raw: unknown): SettingsLayer => {
   const r = record(raw);
@@ -132,15 +151,10 @@ export const parseSettings = (raw: unknown): SettingsLayer => {
   }
   const defaults = startPatch(r.defaults);
   if (Object.keys(defaults).length > 0) out.defaults = defaults;
-  const byType = record(r.presetByType);
-  if (byType !== null) {
-    const map: Record<string, string> = {};
-    for (const [type, id] of Object.entries(byType)) {
-      const v = text(id);
-      if (type.trim() !== '' && v !== undefined) map[type] = v;
-    }
-    if (Object.keys(map).length > 0) out.presetByType = map;
-  }
+  const byType = presetMap(r.presetByType, (type) => type.trim() !== '');
+  if (byType !== null) out.presetByType = byType;
+  const byState = presetMap(r.presetByState, (state) => (TASK_STATES as readonly string[]).includes(state));
+  if (byState !== null) out.presetByState = byState;
   const summary = record(r.summary);
   if (summary !== null) {
     const s: Partial<SummarySettings> = {};
@@ -198,6 +212,7 @@ export const resolveSettings = (global: SettingsLayer, project: SettingsLayer, f
     maxParallel: clampParallel(maxParallel),
     defaults: { ...d.defaults, ...g.defaults, ...p.defaults, variant: ownVariant([p.defaults, g.defaults]) },
     presetByType: { ...d.presetByType, ...g.presetByType, ...p.presetByType },
+    presetByState: { ...d.presetByState, ...g.presetByState, ...p.presetByState },
     summary: { ...d.summary, ...g.summary, ...p.summary },
     hideChildren: p.hideChildren ?? g.hideChildren ?? d.hideChildren,
     types: [...(p.types ?? g.types ?? d.types)],
@@ -214,13 +229,17 @@ export const resolveSettings = (global: SettingsLayer, project: SettingsLayer, f
 export const suggestEnabled = (globalLoaded: boolean, global: SettingsLayer): boolean =>
   globalLoaded && resolveSettings(global, {}).suggestFields;
 
-/** What the start preset depends on: the task's type, and whether it has sub-tasks on the board. */
-export type StartSubject = { type: string | null; subtasks: boolean };
+/**
+ * What the start preset depends on: the task's type, its state (null when not known yet, as for
+ * "Let the model pick" in Add task), and whether it has sub-tasks on the board.
+ */
+export type StartSubject = { type: string | null; state: TaskState | null; subtasks: boolean };
 
 /**
  * The options a session starts with: the card's choice, else the settings. The preset is the
- * card's, else 'orchestrate' for a task with sub-tasks, else the default for the task's type, else
- * defaults.presetId; whichever id is chosen, one that is not among `presets` (a deleted preset, or
+ * card's, else 'orchestrate' for a task with sub-tasks, else the default for the task's state, else
+ * the default for its type, else defaults.presetId. Nothing is stored for the state, so after a
+ * state change the next start follows the new one; whichever id is chosen, one that is not among `presets` (a deleted preset, or
  * one the project's set does not have) becomes 'implement'. `presets` defaults to the Plain set;
  * pass the project's set (listPresets) so its own count.
  */
@@ -235,8 +254,9 @@ export const resolveStart = (
   // sub-tasks (a bug, a research task) should start with its type's preset. Once research adds
   // sub-tasks, the default turns to orchestrate by itself.
   const bySubtasks = task.subtasks ? ORCHESTRATE_PRESET_ID : undefined;
+  const byState = task.state !== null ? s.presetByState[task.state] : undefined;
   const byType = task.type !== null ? s.presetByType[task.type] : undefined;
-  const wanted = c.presetId ?? bySubtasks ?? byType ?? s.defaults.presetId;
+  const wanted = c.presetId ?? bySubtasks ?? byState ?? byType ?? s.defaults.presetId;
   const model = c.model ?? s.defaults.model;
   return {
     presetId: presets.some((p) => p.id === wanted) ? wanted : FALLBACK_PRESET_ID,
