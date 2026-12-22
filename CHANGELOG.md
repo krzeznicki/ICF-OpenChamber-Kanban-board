@@ -2,7 +2,7 @@
 
 ## 1.2.0
 
-- **Preset per status.** The start preset now follows the task's state as well as its type: Settings → **Preset per status** maps each state to a preset, in the Global and This project layers like Preset per type. A state with a preset wins over the type's; an unset state goes by type. Defaults: `needs-triage` and `needs-info` → Triage (Matt's `/triage`, the plain triage text in Superpowers and Plain), so a raw task no longer starts with Implement or Diagnose; `ready-for-agent` and the rest go by type as before. The card's choice and Orchestrate for a task with sub-tasks still come first. The state is read at start, so the preset follows a state change; Add task and the task modal show the preset for the chosen state.
+- **Preset per status.** The start preset now follows the task's state as well as its type: Settings → **Preset per status** maps each state to a preset, in the Global and This project layers like Preset per type. A state with a preset wins over the type's; an unset state goes by type. Defaults: `needs-triage` and `needs-info` → Triage (Matt's `/triage`, the plain triage text in Superpowers and Plain), so a raw task no longer starts with Implement or Diagnose; `ready-for-human` → Plan, since it waits for a person's decisions; `ready-for-agent` and the rest go by type as before. The card's choice and Orchestrate for a task with sub-tasks still come first. The state is read at start, so the preset follows a state change; Add task and the task modal show the preset for the chosen state.
 
 ## 1.1.0
 

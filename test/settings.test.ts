@@ -211,16 +211,16 @@ test('a task without sub-tasks (a local spec.md too) takes its type preset; rese
   assert.equal(resolveStart(s, task('bug'), { presetId: 'orchestrate' }).presetId, 'orchestrate');
 });
 
-test('presetByState: needs-triage and needs-info default to triage, every other state is unset', () => {
-  assert.deepEqual(resolveSettings({}, {}).presetByState, { 'needs-triage': 'triage', 'needs-info': 'triage' });
+test('presetByState: needs-triage and needs-info default to triage, ready-for-human to plan, every other state is unset', () => {
+  assert.deepEqual(resolveSettings({}, {}).presetByState, { 'needs-triage': 'triage', 'needs-info': 'triage', 'ready-for-human': 'plan' });
 });
 
 test('presetByState: layers merge field by field; unknown states and blank ids are dropped', () => {
   const s = resolveSettings(
-    { presetByState: { 'ready-for-human': 'plan', bogus: 'plan' } },
+    { presetByState: { 'ready-for-human': 'implement', bogus: 'plan' } },
     { presetByState: { 'needs-triage': 'implement', 'ready-for-agent': '  ' } },
   );
-  assert.deepEqual(s.presetByState, { 'needs-triage': 'implement', 'needs-info': 'triage', 'ready-for-human': 'plan' });
+  assert.deepEqual(s.presetByState, { 'needs-triage': 'implement', 'needs-info': 'triage', 'ready-for-human': 'implement' });
   assert.deepEqual(parseSettings({ presetByState: { bogus: 'plan', 'ready-for-agent': '' } }), {});
   assert.deepEqual(parseSettings({ presetByState: 'nope' }), {});
 });
@@ -230,7 +230,7 @@ test('the state preset wins over the type; an unset state goes by type', () => {
   assert.equal(resolveStart(s, task('bug', false, 'needs-triage'), {}).presetId, 'triage');
   assert.equal(resolveStart(s, task('enhancement', false, 'needs-info'), {}).presetId, 'triage');
   assert.equal(resolveStart(s, task('bug', false, 'ready-for-agent'), {}).presetId, 'diagnose');
-  assert.equal(resolveStart(s, task('research', false, 'ready-for-human'), {}).presetId, 'plan');
+  assert.equal(resolveStart(s, task('enhancement', false, 'ready-for-human'), {}).presetId, 'plan');
   assert.equal(resolveStart(s, task('bug', false, null), {}).presetId, 'diagnose');
   const mine = resolveSettings({ presetByState: { 'ready-for-agent': 'implement-no-questions' } }, {});
   assert.equal(resolveStart(mine, task('bug', false, 'ready-for-agent'), {}).presetId, 'implement-no-questions');

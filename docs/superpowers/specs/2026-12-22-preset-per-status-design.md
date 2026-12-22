@@ -58,7 +58,7 @@ An id that the project's preset set does not have still becomes `implement`, as 
   | `needs-triage` | Triage | `/triage` | plain triage text | plain triage text |
   | `needs-info` | Triage | `/triage` (re-evaluates once the reporter replied) | plain triage text | plain triage text |
   | `ready-for-agent` | unset: by type | `/implement`, `/diagnosing-bugs`, `/grill-with-docs` | TDD, systematic-debugging, brainstorming | plain texts |
-  | `ready-for-human` | unset: by type | as above | as above | as above |
+  | `ready-for-human` | Plan | `/grill-with-docs`, `/to-spec`, `/to-tickets` | brainstorming, writing-plans | plain plan text |
   | `wontfix`, `done` | unset: by type | as above | as above | as above |
 - `StartSubject` gains `state`. The three callers pass it: the start itself (`starter.ts`), the task
   modal and Add task (`edit.ts`), where Add task uses the state chosen in the form.
@@ -72,8 +72,9 @@ An id that the project's preset set does not have still becomes `implement`, as 
 
 - Sub-tasks still win over the state: a `needs-triage` parent with sub-tasks starts with Orchestrate.
 - `wontfix` and `done` get a field like the others (unset by default), for simplicity.
-- `ready-for-human` is unset by default: a person who starts a session on it is present, and the
-  type's preset (Implement asks when unclear, Diagnose for a bug) fits better than one fixed preset.
+- `ready-for-human` defaults to Plan (changed after review with the user): the state means the task
+  needs a person's judgement or design decisions, and Plan settles those with them before any code.
+  A task held back only for external access or manual testing gets its preset on the card.
 - No per-set default maps: the defaults do not differ between the sets, so a mechanism for that
   would have nothing to hold.
 - A claimed sub-task counts as `ready-for-agent`, as it does everywhere else.

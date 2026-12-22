@@ -19,7 +19,7 @@ All three are stored per user in OpenChamber, not in the repository.
 | Model / Thinking / Agent | OpenChamber's current selection |
 | Preset set | Matt Pocock's skills if installed, else Superpowers if installed, else Plain |
 | Preset per type | `enhancement` → Implement, `bug` → Diagnose, `research` → Plan |
-| Preset per status | `needs-triage` → Triage, `needs-info` → Triage; other statuses go by type |
+| Preset per status | `needs-triage` → Triage, `needs-info` → Triage, `ready-for-human` → Plan; other statuses go by type |
 | Hide sub-tasks | off |
 | Types | `enhancement`, `bug`, `chore`, `research` |
 | Summarise automatically | on |

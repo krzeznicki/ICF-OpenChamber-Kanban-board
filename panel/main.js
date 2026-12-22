@@ -4389,8 +4389,9 @@ ${ref}`,
     maxParallel: 3,
     defaults: { presetId: "implement", model: null, agent: null, variant: null, location: "worktree" },
     presetByType: { enhancement: "implement", bug: DIAGNOSE_PRESET_ID, research: "plan" },
-    // Every set has a Triage preset (Matt's /triage, the plain text in the others); other states go by type.
-    presetByState: { "needs-triage": TRIAGE_PRESET_ID, "needs-info": TRIAGE_PRESET_ID },
+    // Every set has Triage (Matt's /triage, the plain text in the others) and Plan; ready-for-human means a person's
+    // decisions, so Plan sits down with them first. Other states go by type.
+    presetByState: { "needs-triage": TRIAGE_PRESET_ID, "needs-info": TRIAGE_PRESET_ID, "ready-for-human": "plan" },
     // Defaults are never stored (only what the user types is), so changing one (Polish until 0.3.1)
     // moves users who never set the field and keeps every explicit choice.
     summary: { auto: true, language: "English", prompt: DEFAULT_SUMMARY_PROMPT },

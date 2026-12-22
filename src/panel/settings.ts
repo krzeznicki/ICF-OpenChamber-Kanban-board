@@ -67,7 +67,7 @@ export const FALLBACK_PRESET_ID = 'implement';
 export const ORCHESTRATE_PRESET_ID = 'orchestrate';
 /** A bug defaults to this preset (unless the user set the bug type); a set without it falls back to Implement (resolveStart). */
 export const DIAGNOSE_PRESET_ID = 'diagnose';
-/** needs-triage and needs-info default to this preset (presetByState). */
+/** needs-triage and needs-info default to this preset (presetByState); ready-for-human defaults to Plan. */
 export const TRIAGE_PRESET_ID = 'triage';
 export const LOCATIONS: readonly Location[] = ['worktree', 'project'];
 
@@ -76,8 +76,9 @@ export const DEFAULT_SETTINGS: Settings = {
   maxParallel: 3,
   defaults: { presetId: 'implement', model: null, agent: null, variant: null, location: 'worktree' },
   presetByType: { enhancement: 'implement', bug: DIAGNOSE_PRESET_ID, research: 'plan' },
-  // Every set has a Triage preset (Matt's /triage, the plain text in the others); other states go by type.
-  presetByState: { 'needs-triage': TRIAGE_PRESET_ID, 'needs-info': TRIAGE_PRESET_ID },
+  // Every set has Triage (Matt's /triage, the plain text in the others) and Plan; ready-for-human means a person's
+  // decisions, so Plan sits down with them first. Other states go by type.
+  presetByState: { 'needs-triage': TRIAGE_PRESET_ID, 'needs-info': TRIAGE_PRESET_ID, 'ready-for-human': 'plan' },
   // Defaults are never stored (only what the user types is), so changing one (Polish until 0.3.1)
   // moves users who never set the field and keeps every explicit choice.
   summary: { auto: true, language: 'English', prompt: DEFAULT_SUMMARY_PROMPT },
