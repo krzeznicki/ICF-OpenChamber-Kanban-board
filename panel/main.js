@@ -3367,6 +3367,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var existingToLink = (d, tracker, tasks) => keepOffered(d.existing, existingSubtaskChoices(tasks, tracker, d.parentId));
   var draftSubtasks = (d, tracker) => !(tracker === "local" && d.parentId !== "") && (subtaskTitles(d.subtasks).length > 0 || d.existing.length > 0);
   var draftType = (d) => d.type === "" || d.type === MODEL_PICK ? null : d.type;
+  var draftState = (d) => d.state === MODEL_PICK ? null : d.state;
   var validateDraft = (d) => d.title.trim() === "" ? { title: "A title is required" } : {};
   var toNewTask = (d, _tracker) => {
     const body = d.body.trim();
@@ -4382,11 +4383,14 @@ ${ref}`,
   var FALLBACK_PRESET_ID = "implement";
   var ORCHESTRATE_PRESET_ID = "orchestrate";
   var DIAGNOSE_PRESET_ID = "diagnose";
+  var TRIAGE_PRESET_ID = "triage";
   var DEFAULT_SETTINGS = {
     autoStart: true,
     maxParallel: 3,
     defaults: { presetId: "implement", model: null, agent: null, variant: null, location: "worktree" },
     presetByType: { enhancement: "implement", bug: DIAGNOSE_PRESET_ID, research: "plan" },
+    // Every set has a Triage preset (Matt's /triage, the plain text in the others); other states go by type.
+    presetByState: { "needs-triage": TRIAGE_PRESET_ID, "needs-info": TRIAGE_PRESET_ID },
     // Defaults are never stored (only what the user types is), so changing one (Polish until 0.3.1)
     // moves users who never set the field and keeps every explicit choice.
     summary: { auto: true, language: "English", prompt: DEFAULT_SUMMARY_PROMPT },
@@ -4420,6 +4424,16 @@ ${ref}`,
     if (language !== void 0) out.summaryLanguage = language;
     return out;
   };
+  var presetMap = (raw, keep) => {
+    const r = record3(raw);
+    if (r === null) return null;
+    const map2 = {};
+    for (const [key, id] of Object.entries(r)) {
+      const v2 = text(id);
+      if (keep(key) && v2 !== void 0) map2[key] = v2;
+    }
+    return Object.keys(map2).length > 0 ? map2 : null;
+  };
   var parseSettings = (raw) => {
     const r = record3(raw);
     const out = {};
@@ -4438,15 +4452,10 @@ ${ref}`,
     }
     const defaults = startPatch(r.defaults);
     if (Object.keys(defaults).length > 0) out.defaults = defaults;
-    const byType = record3(r.presetByType);
-    if (byType !== null) {
-      const map2 = {};
-      for (const [type, id] of Object.entries(byType)) {
-        const v2 = text(id);
-        if (type.trim() !== "" && v2 !== void 0) map2[type] = v2;
-      }
-      if (Object.keys(map2).length > 0) out.presetByType = map2;
-    }
+    const byType = presetMap(r.presetByType, (type) => type.trim() !== "");
+    if (byType !== null) out.presetByType = byType;
+    const byState = presetMap(r.presetByState, (state2) => TASK_STATES.includes(state2));
+    if (byState !== null) out.presetByState = byState;
     const summary = record3(r.summary);
     if (summary !== null) {
       const s = {};
@@ -4482,6 +4491,7 @@ ${ref}`,
       maxParallel: clampParallel(maxParallel),
       defaults: { ...d.defaults, ...g.defaults, ...p.defaults, variant: ownVariant([p.defaults, g.defaults]) },
       presetByType: { ...d.presetByType, ...g.presetByType, ...p.presetByType },
+      presetByState: { ...d.presetByState, ...g.presetByState, ...p.presetByState },
       summary: { ...d.summary, ...g.summary, ...p.summary },
       hideChildren: p.hideChildren ?? g.hideChildren ?? d.hideChildren,
       types: [...p.types ?? g.types ?? d.types],
@@ -4494,8 +4504,9 @@ ${ref}`,
   var resolveStart = (s, task, card, presets2 = BUILTIN_PRESETS) => {
     const c = parseCardOptions(card);
     const bySubtasks = task.subtasks ? ORCHESTRATE_PRESET_ID : void 0;
+    const byState = task.state !== null ? s.presetByState[task.state] : void 0;
     const byType = task.type !== null ? s.presetByType[task.type] : void 0;
-    const wanted = c.presetId ?? bySubtasks ?? byType ?? s.defaults.presetId;
+    const wanted = c.presetId ?? bySubtasks ?? byState ?? byType ?? s.defaults.presetId;
     const model = c.model ?? s.defaults.model;
     return {
       presetId: presets2.some((p) => p.id === wanted) ? wanted : FALLBACK_PRESET_ID,
@@ -5635,6 +5646,24 @@ ${ref}`,
         }
       });
     }
+    const byState = section("Preset per status", "Used when a card sets no preset. Wins over the type's preset; unset statuses go by type.");
+    const r4s = row(byState);
+    for (const state2 of TASK_STATES) {
+      const inherited = base2.presetByState[state2];
+      mountInheritSelect(cell2(r4s), disposers, {
+        label: state2,
+        value: layer.presetByState?.[state2],
+        inheritLabel: inherit(inherited !== void 0 ? presetName(presets2, inherited) : "by type"),
+        options: presetOptions(presets2),
+        onChange: (v2) => {
+          const map2 = { ...layer.presetByState };
+          if (v2 === void 0) delete map2[state2];
+          else map2[state2] = v2;
+          layer.presetByState = map2;
+          emit();
+        }
+      });
+    }
     const board2 = section("Board");
     const r5 = row(board2);
     bool(r5, "Hide sub-tasks", () => layer.hideChildren, (v2) => layer.hideChildren = v2, base2.hideChildren);
@@ -6425,6 +6454,7 @@ ${ref}`,
       onChange: (id) => {
         d.state = id;
         stateSelect.update({ value: id });
+        drawStart();
       }
     });
     const sourceSelect = model.source.picker === null ? null : mountSelect(sourceCell, {
@@ -6619,7 +6649,7 @@ ${ref}`,
     };
     const drawStart = () => {
       const s = start2;
-      const inherited = s === null ? null : s.inherited(draftType(d), draftSubtasks(d, kind()));
+      const inherited = s === null ? null : s.inherited(draftType(d), draftState(d), draftSubtasks(d, kind()));
       const key = s === null ? "loading" : JSON.stringify([s.projectId, inherited, s.summaryLanguage, s.presets.map((p) => [p.id, p.name])]);
       lockStart();
       if (key === startKey) return;
@@ -13879,7 +13909,7 @@ ${ref}`,
         start: ctx === null || task.state === "done" ? null : {
           presets: ctx.presets,
           card: mine?.options ?? {},
-          inherited: resolveStart(ctx.settings, { type: task.type, subtasks: tasks.some((t) => t.parentId === task.id) }, {}, ctx.presets),
+          inherited: resolveStart(ctx.settings, { type: task.type, state: task.state, subtasks: tasks.some((t) => t.parentId === task.id) }, {}, ctx.presets),
           summaryLanguage: ctx.settings.summary.language,
           version: mine?.version ?? -1
         },
@@ -14284,7 +14314,7 @@ ${ref}`,
       return ctx === null ? null : {
         projectId: ctx.projectId,
         presets: ctx.presets,
-        inherited: (type, subtasks) => resolveStart(ctx.settings, { type, subtasks }, {}, ctx.presets),
+        inherited: (type, state2, subtasks) => resolveStart(ctx.settings, { type, state: state2, subtasks }, {}, ctx.presets),
         summaryLanguage: ctx.settings.summary.language
       };
     };
@@ -14916,7 +14946,7 @@ ${note}` : note;
         return { kind: "failed", id, message: errorMessage(e) };
       }
       const subtasks = (deps.tasks() ?? []).some((t) => t.parentId === task.id);
-      let opts = resolveStart(ctx.settings, { type: task.type, subtasks }, card, ctx.presets);
+      let opts = resolveStart(ctx.settings, { type: task.type, state: task.state, subtasks }, card, ctx.presets);
       if (!ctx.settings.autoStart) {
         const picked = await askStart(task.title, opts, ctx.presets, deps.lists);
         if (picked === null) return { kind: "cancelled", id };

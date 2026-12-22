@@ -56,6 +56,7 @@ import {
 } from '../keymap.ts';
 import { detectPlatform } from '../shortcuts.ts';
 import type { ProjectConfig } from '../api.ts';
+import { TASK_STATES } from '../../core/types.ts';
 import { sourcesView, type SourceChange } from '../sourceSettings.ts';
 import { mountCloseButton } from './closeButton.ts';
 import { askChoice } from './confirm.ts';
@@ -317,6 +318,25 @@ const drawLayerForm = (
         if (v === undefined) delete map[type];
         else map[type] = v;
         layer.presetByType = map;
+        emit();
+      },
+    });
+  }
+
+  const byState = section('Preset per status', "Used when a card sets no preset. Wins over the type's preset; unset statuses go by type.");
+  const r4s = row(byState);
+  for (const state of TASK_STATES) {
+    const inherited = base.presetByState[state];
+    mountInheritSelect(cell(r4s), disposers, {
+      label: state,
+      value: layer.presetByState?.[state],
+      inheritLabel: inherit(inherited !== undefined ? presetName(presets, inherited) : 'by type'),
+      options: presetOptions(presets),
+      onChange: (v) => {
+        const map = { ...layer.presetByState };
+        if (v === undefined) delete map[state];
+        else map[state] = v;
+        layer.presetByState = map;
         emit();
       },
     });

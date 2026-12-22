@@ -19,6 +19,7 @@ All three are stored per user in OpenChamber, not in the repository.
 | Model / Thinking / Agent | OpenChamber's current selection |
 | Preset set | Matt Pocock's skills if installed, else Superpowers if installed, else Plain |
 | Preset per type | `enhancement` → Implement, `bug` → Diagnose, `research` → Plan |
+| Preset per status | `needs-triage` → Triage, `needs-info` → Triage; other statuses go by type |
 | Hide sub-tasks | off |
 | Types | `enhancement`, `bug`, `chore`, `research` |
 | Summarise automatically | on |
@@ -26,6 +27,12 @@ All three are stored per user in OpenChamber, not in the repository.
 | Summary prompt | a built-in prompt; `{language}`, `{title}` and `{body}` are filled in |
 | Suggest type and state for new tasks (Global only) | on |
 | Keyboard shortcuts (Global only) | see [Keyboard shortcuts](keyboard.md) |
+
+## Which preset a session starts with
+
+The card's preset, else **Break down and orchestrate** for a task with sub-tasks, else the **Preset per status** of the task's current state, else the **Preset per type** of its type, else the **Default preset**. A preset the project's set does not have becomes Implement.
+
+The status is read when the session starts, so after a state change the next start follows the new state. A preset picked on the card is never changed by a state change. Every preset set has the same presets (each with its own text and skills), so one mapping serves Matt Pocock's skills, Superpowers and Plain: Triage runs Matt's `/triage`, and the plain triage text in the other two sets.
 
 ## Model, thinking level and agent
 
