@@ -12,6 +12,7 @@ import {
   subtaskModes,
   canHaveSubtasks,
   createWithSubtasks,
+  draftState,
   draftSubtasks,
   draftType,
   emptyDraft,
@@ -137,6 +138,12 @@ test('canAddSubtask: local only on an open feature; github on any open issue', (
   assert.equal(canAddSubtask(GITHUB[2]!, 'github'), true); // becomes a parent
   assert.equal(canAddSubtask(GITHUB[1]!, 'github'), true);
   assert.equal(canAddSubtask(GITHUB[3]!, 'github'), false); // closed
+});
+
+test('draftState: the chosen state, none for "Let the model pick"', () => {
+  assert.equal(draftState(draft({ state: 'ready-for-agent' })), 'ready-for-agent');
+  assert.equal(draftState(draft({ state: 'needs-triage' })), 'needs-triage');
+  assert.equal(draftState(draft({ state: MODEL_PICK })), null);
 });
 
 test('draftSubtasks: whether the new task will have sub-tasks, for the inherited start preset', () => {

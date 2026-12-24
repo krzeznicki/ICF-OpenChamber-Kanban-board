@@ -192,9 +192,15 @@ test('the 0.2 toggle migrates: off becomes the Plain set, on (or unset) the defa
 test('bug defaults to Diagnose in every set that has it, else Implement', () => {
   const s = resolveSettings({}, {});
   assert.equal(s.presetByType.bug, 'diagnose');
-  for (const b of BUILTIN_SETS) assert.equal(resolveStart(s, { type: 'bug', subtasks: false }, {}, listPresets(EMPTY_SETS, b.id)).presetId, 'diagnose', b.id);
+  for (const b of BUILTIN_SETS) assert.equal(resolveStart(s, { type: 'bug', state: null, subtasks: false }, {}, listPresets(EMPTY_SETS, b.id)).presetId, 'diagnose', b.id);
+  for (const b of BUILTIN_SETS) {
+    for (const state of ['needs-triage', 'needs-info'] as const) {
+      assert.equal(resolveStart(s, { type: 'bug', state, subtasks: false }, {}, listPresets(EMPTY_SETS, b.id)).presetId, 'triage', `${b.id} ${state}`);
+    }
+    assert.equal(resolveStart(s, { type: 'bug', state: 'ready-for-agent', subtasks: false }, {}, listPresets(EMPTY_SETS, b.id)).presetId, 'diagnose', b.id);
+  }
   const { stored, id } = addSet(EMPTY_SETS, 'Empty', null);
-  assert.equal(resolveStart(s, { type: 'bug', subtasks: false }, {}, listPresets(stored, id)).presetId, 'implement');
+  assert.equal(resolveStart(s, { type: 'bug', state: null, subtasks: false }, {}, listPresets(stored, id)).presetId, 'implement');
   // The user's choice for bug still wins.
   assert.equal(resolveSettings({ presetByType: { bug: 'plan' } }, {}).presetByType.bug, 'plan');
 });

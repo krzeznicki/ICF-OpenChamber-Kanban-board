@@ -173,6 +173,9 @@ export const draftSubtasks = (d: AddDraft, tracker: SourceId): boolean =>
 /** The type the task is created with: none for "No type" and for "Let the model pick". */
 export const draftType = (d: Pick<AddDraft, 'type'>): string | null => (d.type === '' || d.type === MODEL_PICK ? null : d.type);
 
+/** The state for the inherited start preset: none yet for "Let the model pick" (the type decides then). */
+export const draftState = (d: Pick<AddDraft, 'state'>): TaskState | null => (d.state === MODEL_PICK ? null : d.state);
+
 export const validateDraft = (d: AddDraft): { title?: string } => (d.title.trim() === '' ? { title: 'A title is required' } : {});
 
 export const toNewTask = (d: AddDraft, _tracker: SourceId): NewTask => {

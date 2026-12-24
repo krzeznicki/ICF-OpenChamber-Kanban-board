@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- **Preset per status.** The start preset now follows the task's state as well as its type: Settings → **Preset per status** maps each state to a preset, in the Global and This project layers like Preset per type. A state with a preset wins over the type's; an unset state goes by type. Defaults: `needs-triage` and `needs-info` → Triage (Matt's `/triage`, the plain triage text in Superpowers and Plain), so a raw task no longer starts with Implement or Diagnose; `ready-for-human` → Plan, since it waits for a person's decisions; `ready-for-agent` and the rest go by type as before. The card's choice and Orchestrate for a task with sub-tasks still come first. The state is read at start, so the preset follows a state change; Add task and the task modal show the preset for the chosen state.
+
 ## 1.1.0
 
 - **Phone and iPad.** The rail panel and the full-screen page declare `"mobile": true`, so the OpenChamber mobile app shows the board (a workspace tab and a page under More). `src/panel/device.ts` writes the host's `ctx.device` hints on every ready as `data-device-form-factor`, `data-device-pointer` and `--kb-safe-*` / `--kb-keyboard`; an absent or malformed hint removes its hook. On a phone (or below 600 px wide) the columns stack and Add task / the task modal / the detail sheet fill the screen; on a tablet the columns snap while scrolling sideways. On a coarse pointer controls are at least 44 px and fields use 16 px text. Cards use `touch-action: manipulation` instead of `none`, so a finger scrolls the board; a touch press never starts a drag and a tap still opens the card (State / Move to change the column). Mouse and pen drag as before.

@@ -353,7 +353,7 @@ export const createStarter = (deps: StarterDeps) => {
       return { kind: 'failed', id, message: errorMessage(e) };
     }
     const subtasks = (deps.tasks() ?? []).some((t) => t.parentId === task.id);
-    let opts = resolveStart(ctx.settings, { type: task.type, subtasks }, card, ctx.presets);
+    let opts = resolveStart(ctx.settings, { type: task.type, state: task.state, subtasks }, card, ctx.presets);
     if (!ctx.settings.autoStart) {
       const picked = await askStart(task.title, opts, ctx.presets, deps.lists);
       if (picked === null) return { kind: 'cancelled', id };

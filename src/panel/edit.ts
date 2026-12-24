@@ -230,7 +230,7 @@ export const createEditor = (deps: EditorDeps) => {
           : {
               presets: ctx.presets,
               card: mine?.options ?? {},
-              inherited: resolveStart(ctx.settings, { type: task.type, subtasks: tasks.some((t) => t.parentId === task.id) }, {}, ctx.presets),
+              inherited: resolveStart(ctx.settings, { type: task.type, state: task.state, subtasks: tasks.some((t) => t.parentId === task.id) }, {}, ctx.presets),
               summaryLanguage: ctx.settings.summary.language,
               version: mine?.version ?? -1,
             },
@@ -726,7 +726,7 @@ export const createEditor = (deps: EditorDeps) => {
       : {
           projectId: ctx.projectId,
           presets: ctx.presets,
-          inherited: (type, subtasks) => resolveStart(ctx.settings, { type, subtasks }, {}, ctx.presets),
+          inherited: (type, state, subtasks) => resolveStart(ctx.settings, { type, state, subtasks }, {}, ctx.presets),
           summaryLanguage: ctx.settings.summary.language,
         };
   };
