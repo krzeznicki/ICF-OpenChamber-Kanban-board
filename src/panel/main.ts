@@ -20,7 +20,7 @@ import { ApiError, createApi, type Api, type ConfigResult, type ProjectConfig, t
 import { listedBoard, sourceBanners } from './sourceBanner.ts';
 import { applyOrder, forgetInOrder, pruneOrder, renameInOrder, reorder } from './order.ts';
 import { COLUMNS, groupTasks, pruneArchived, resolveSession, sessionForTask, sessionTarget, type Column, type SessionLookup } from './columns.ts';
-import { applyDevice } from './device.ts';
+import { applyDevice, keepPopupThroughKeyboard } from './device.ts';
 import { createEditor, type Editor } from './edit.ts';
 import { EMPTY_SETS, listPresets, type Preset, type StoredSets } from './presets.ts';
 import {
@@ -1602,6 +1602,15 @@ const start = (ctx: HostReadyContext): void => {
 host.onResolve(async () => {
   await host.openSurface(`plugin:${panelId(VARIANT)}`);
   return null;
+});
+
+// Before any select mounts: the guard's listeners must run ahead of the kit's (device.ts).
+keepPopupThroughKeyboard(window, {
+  touch: () => {
+    const pointer = document.documentElement.getAttribute('data-device-pointer');
+    return pointer === 'coarse' || (pointer !== 'fine' && window.matchMedia('(pointer: coarse)').matches);
+  },
+  focused: () => document.activeElement,
 });
 
 let mounted = false;
