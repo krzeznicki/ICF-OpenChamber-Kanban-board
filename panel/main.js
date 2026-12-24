@@ -3252,6 +3252,16 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
   var pointerCanDrag = (pointerType) => pointerType !== "touch";
+  var keepPopupThroughKeyboard = (win, deps) => {
+    const guard = (event) => {
+      const el7 = deps.focused();
+      if (el7 === null || el7.tagName !== "INPUT" && el7.tagName !== "TEXTAREA") return;
+      if (el7.closest(".oc-sdk-popup") === null || !deps.touch()) return;
+      event.stopImmediatePropagation();
+    };
+    win.addEventListener("resize", guard, true);
+    win.addEventListener("scroll", guard, true);
+  };
 
   // src/panel/link.ts
   var isOrAbove = (id, from, tasks) => {
@@ -18305,6 +18315,13 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
   host.onResolve(async () => {
     await host.openSurface(`plugin:${panelId(VARIANT)}`);
     return null;
+  });
+  keepPopupThroughKeyboard(window, {
+    touch: () => {
+      const pointer = document.documentElement.getAttribute("data-device-pointer");
+      return pointer === "coarse" || pointer !== "fine" && window.matchMedia("(pointer: coarse)").matches;
+    },
+    focused: () => document.activeElement
   });
   var mounted = false;
   host.onReady((ctx) => {

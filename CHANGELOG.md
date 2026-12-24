@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- **Fix: the project list closed as soon as it opened on a phone.** The project switcher (and every other searchable list: model, parent task) focuses its search field on open, which raises the on-screen keyboard; the keyboard resizes and scrolls the frame, and the kit's popup closes on both. While a text field inside a popup has focus on a touch device, those resize and scroll events no longer reach the popup (`keepPopupThroughKeyboard` in `src/panel/device.ts`). A press outside closes it as before; with a mouse nothing changes.
+
 ## 1.2.0
 
 - **Preset per status.** The start preset now follows the task's state as well as its type: Settings → **Preset per status** maps each state to a preset, in the Global and This project layers like Preset per type. A state with a preset wins over the type's; an unset state goes by type. Defaults: `needs-triage` and `needs-info` → Triage (Matt's `/triage`, the plain triage text in Superpowers and Plain), so a raw task no longer starts with Implement or Diagnose; `ready-for-human` → Plan, since it waits for a person's decisions; `ready-for-agent` and the rest go by type as before. The card's choice and Orchestrate for a task with sub-tasks still come first. The state is read at start, so the preset follows a state change; Add task and the task modal show the preset for the chosen state.

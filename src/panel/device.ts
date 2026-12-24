@@ -57,3 +57,26 @@ export const applyDevice = (root: Root, device: unknown): void => {
  * card, where State and Move to change the column), a mouse or pen does.
  */
 export const pointerCanDrag = (pointerType: string): boolean => pointerType !== 'touch';
+
+type Focused = { tagName: string; closest(selector: string): unknown } | null;
+type KeyboardEvent = { stopImmediatePropagation(): void };
+type Win = { addEventListener(type: string, listener: (event: KeyboardEvent) => void, capture: boolean): void };
+
+/**
+ * The kit's popup (a select's list, a menu) closes on every window resize and on any scroll outside
+ * it. On a phone, focusing the popup's own search field raises the on-screen keyboard, which
+ * resizes and scrolls the frame, so the list vanished the moment it opened. While a text field
+ * inside a popup has focus on a touch device, those two events stop here, before the kit's
+ * listeners: call this once, before the first popup opens, so these listeners run first. A press
+ * outside still closes the popup, and so does a resize or scroll with a mouse.
+ */
+export const keepPopupThroughKeyboard = (win: Win, deps: { touch: () => boolean; focused: () => Focused }): void => {
+  const guard = (event: KeyboardEvent): void => {
+    const el = deps.focused();
+    if (el === null || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    if (el.closest('.oc-sdk-popup') === null || !deps.touch()) return;
+    event.stopImmediatePropagation();
+  };
+  win.addEventListener('resize', guard, true);
+  win.addEventListener('scroll', guard, true);
+};
