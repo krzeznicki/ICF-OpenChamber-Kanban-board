@@ -280,6 +280,9 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
 :root[data-device-form-factor="phone"] .kb-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
   padding-left: max(0.75rem, var(--kb-safe-left, 0px)); padding-right: max(0.75rem, var(--kb-safe-right, 0px)); }
 :root[data-device-form-factor="phone"] .kb-sheet { width: 100%; border-left: 0; padding-top: max(1rem, var(--kb-safe-top, 0px)); }
+/* The way back to the Board gets its own row above the title (ui/closeButton.ts). */
+.kb-sheet-head:has(> .kb-sheet-back) { flex-wrap: wrap; }
+.kb-sheet-back { order: -1; flex: 0 0 100%; margin: -0.5rem 0 0 -0.5rem; }
 :root[data-device-form-factor="tablet"] .kb-columns { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
 :root[data-device-form-factor="tablet"] .kb-column { scroll-snap-align: start; }
 @media (max-width: 600px) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- **Fix: closing a card on a phone left the board for the chat.** On a phone a task covers the whole board right under OpenChamber's own back arrow, and that arrow (like Android's back button) closes the extension without asking it. The task modal, Add task, Settings and the session's task list now have a labelled **← Board** button on the left instead of the small × on the right; it returns to the board where you left it. If you do leave with OpenChamber's arrow, opening the board again from the same chat within 30 minutes shows the same project at the same place (`src/panel/place.ts`; kept per device, on touch devices only).
+
 ## 1.2.1
 
 - **Fix: the project list closed as soon as it opened on a phone.** The project switcher (and every other searchable list: model, parent task) focuses its search field on open, which raises the on-screen keyboard; the keyboard resizes and scrolls the frame, and the kit's popup closes on both. While a text field inside a popup has focus on a touch device, those resize and scroll events no longer reach the popup (`keepPopupThroughKeyboard` in `src/panel/device.ts`). A press outside closes it as before; with a mouse nothing changes.

@@ -47,11 +47,13 @@ import { filterBoard, searchSuggestions } from './search.ts';
 import { currentSourceView, sourceBadge, sourceSwitcher, tasksInView, type SourceView } from './sourceView.ts';
 import { createSummaries } from './summaries.ts';
 import { createProjectFollow } from './projectFollow.ts';
+import { parsePlace, type Place } from './place.ts';
 import { createSessionFocus } from './sessionFocus.ts';
 import { createBoard, type Board } from './ui/board.ts';
 import { askChoice } from './ui/confirm.ts';
 import { changeSource } from './sourceSettings.ts';
 import { mountNotice } from './ui/notice.ts';
+import { createPlaceKeeper, type PlaceKeeper } from './ui/placeKeeper.ts';
 import { stateTone, type OpenTaskShortcuts } from './ui/detail.ts';
 import { openSessionTasks } from './ui/sessionTasks.ts';
 import { createKeymap } from './keymap.ts';
@@ -257,6 +259,9 @@ const paintBulk = (): void => {
   if (bulk !== null) bulkUi?.update(bulk.model(), boardTypes());
 };
 let shortcuts: Shortcuts;
+/** The Board's place across frames, on a touch device only (place.ts); `leftPlace` is a previous frame's, until used. */
+let places: PlaceKeeper | null = null;
+let leftPlace: Place | null = null;
 let unsubscribeSessions: (() => void) | null = null;
 /** Bumped on every load and project switch; a stale answer is dropped. */
 let generation = 0;
@@ -461,6 +466,7 @@ const draw = (): void => {
     (task) => sourceBadge(task, view, sources),
   );
   selection.rendered(layoutOf(shown));
+  places?.drawn();
   paintBulk();
   auditLinks();
   focusSession();
@@ -741,7 +747,19 @@ const followHost = (lookUp = true): void => {
   if (current === null && !projectsSettled && follow.unknown(state.hostDirectory, state.projects)) return;
   const named = follow.recognised(state.hostDirectory, state.projects);
   // Nor before the last used project is read, which a directory nothing names falls back to.
-  if (current === null && named === null && !lastProjectLoaded) return;
+  // (on a touch device the place a previous frame left is read with it, and may name the project).
+  if (current === null && (named === null || places !== null) && !lastProjectLoaded) return;
+  if (current === null && leftPlace !== null) {
+    const left = leftPlace;
+    leftPlace = null;
+    // Opened again from the same chat: the project shown then, also one picked in the switcher.
+    if (left.directory === state.hostDirectory && state.projects.some((p) => p.id === left.projectId)) {
+      if (named?.id !== left.projectId) state.pinned = true;
+      places?.restore(left);
+      void selectProject(left.projectId);
+      return;
+    }
+  }
   if (named !== null) rememberProject(named.id);
   void selectProject(follow.choose(state.hostDirectory, state.projects, current, lastProject)?.id ?? null);
 };
@@ -1378,11 +1396,15 @@ const installCheatSheet = (shortcuts: Shortcuts): void => {
 
 const start = (ctx: HostReadyContext): void => {
   injectStyles();
-  void store
-    .loadLastProject()
-    .catch(() => null)
-    .then((id) => {
+  // Device storage, so a phone's place never reaches the desktop; a host without it keeps none.
+  const keepPlace = ctx.features?.deviceStorage === true && onTouch();
+  void Promise.all([
+    store.loadLastProject().catch(() => null),
+    keepPlace ? host.storage.get(STORAGE_KEYS.place, { scope: 'device' }).catch(() => null) : null,
+  ])
+    .then(([id, place]) => {
       lastProject ??= id;
+      leftPlace = parsePlace(place, Date.now());
       lastProjectLoaded = true;
       if (state.projects.length > 0) followHost();
     });
@@ -1436,6 +1458,12 @@ const start = (ctx: HostReadyContext): void => {
     },
     onClearArchive: () => void clearArchive(),
   });
+  if (keepPlace) {
+    places = createPlaceKeeper(board.columns, {
+      where: () => (state.view === 'board' && state.tasks !== null && state.projectId !== null ? { projectId: state.projectId, directory: state.hostDirectory } : null),
+      save: (place) => void host.storage.set(STORAGE_KEYS.place, place, { scope: 'device' }).catch(() => {}),
+    });
+  }
   // Focus returns to the Selected card after a redraw only on the Board itself, never under a dialog.
   selection = createSelection(board.columns, {
     canFocus: () => !bulkLocked && shortcuts.context() === 'board',
@@ -1604,12 +1632,15 @@ host.onResolve(async () => {
   return null;
 });
 
+/** A finger is the main pointer: the host's device hint, else the media query. */
+const onTouch = (): boolean => {
+  const pointer = document.documentElement.getAttribute('data-device-pointer');
+  return pointer === 'coarse' || (pointer !== 'fine' && window.matchMedia('(pointer: coarse)').matches);
+};
+
 // Before any select mounts: the guard's listeners must run ahead of the kit's (device.ts).
 keepPopupThroughKeyboard(window, {
-  touch: () => {
-    const pointer = document.documentElement.getAttribute('data-device-pointer');
-    return pointer === 'coarse' || (pointer !== 'fine' && window.matchMedia('(pointer: coarse)').matches);
-  },
+  touch: onTouch,
   focused: () => document.activeElement,
 });
 
