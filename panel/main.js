@@ -4564,7 +4564,9 @@ ${ref}`,
     /** Which sections of the task modal are open (one entry for every task and project). */
     detailSections: "detail-sections",
     /** The project the board last showed by the host's directory or the user's pick (projectFollow.ts): a fresh board that cannot place its directory opens it. */
-    lastProject: "lastProject"
+    lastProject: "lastProject",
+    /** Device storage: where the Board was left on this phone or iPad (place.ts). */
+    place: "place"
   };
   var ARCHIVED_MAX = 500;
   var parseArchivedSessions = (raw) => new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === "string" && id !== "").slice(-ARCHIVED_MAX) : []);
@@ -4958,13 +4960,17 @@ ${ref}`,
   var sourceOr = (source2, fallback) => isSourceId(source2) ? source2 : fallback;
 
   // src/panel/ui/closeButton.ts
+  var onPhone = () => document.documentElement.getAttribute("data-device-form-factor") === "phone";
   var mountCloseButton = (slot, onClick) => {
-    const handle = mountButton(slot, { label: "\xD7", variant: "ghost", size: "sm", onClick });
+    const phone = onPhone();
+    const handle = mountButton(slot, { label: phone ? "\u2190 Board" : "\xD7", variant: "ghost", size: "sm", onClick });
+    slot.classList.toggle("kb-sheet-back", phone);
     const button2 = slot.querySelector("button");
     if (button2 !== null) {
-      button2.setAttribute("aria-label", "Close");
-      button2.title = "Close";
-      button2.classList.add("kb-icon-close");
+      const name = phone ? "Back to the board" : "Close";
+      button2.setAttribute("aria-label", name);
+      button2.title = name;
+      if (!phone) button2.classList.add("kb-icon-close");
     }
     return handle.dispose;
   };
@@ -7381,28 +7387,28 @@ ${ref}`,
      * @param offset The offset at which the entity begins. Should be 0 if this is not the first call.
      * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
      */
-    write(str, offset) {
+    write(str, offset2) {
       switch (this.state) {
         case EntityDecoderState.EntityStart: {
-          if (str.charCodeAt(offset) === CharCodes.NUM) {
+          if (str.charCodeAt(offset2) === CharCodes.NUM) {
             this.state = EntityDecoderState.NumericStart;
             this.consumed += 1;
-            return this.stateNumericStart(str, offset + 1);
+            return this.stateNumericStart(str, offset2 + 1);
           }
           this.state = EntityDecoderState.NamedEntity;
-          return this.stateNamedEntity(str, offset);
+          return this.stateNamedEntity(str, offset2);
         }
         case EntityDecoderState.NumericStart: {
-          return this.stateNumericStart(str, offset);
+          return this.stateNumericStart(str, offset2);
         }
         case EntityDecoderState.NumericDecimal: {
-          return this.stateNumericDecimal(str, offset);
+          return this.stateNumericDecimal(str, offset2);
         }
         case EntityDecoderState.NumericHex: {
-          return this.stateNumericHex(str, offset);
+          return this.stateNumericHex(str, offset2);
         }
         case EntityDecoderState.NamedEntity: {
-          return this.stateNamedEntity(str, offset);
+          return this.stateNamedEntity(str, offset2);
         }
       }
     }
@@ -7415,17 +7421,17 @@ ${ref}`,
      * @param offset The current offset.
      * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
      */
-    stateNumericStart(str, offset) {
-      if (offset >= str.length) {
+    stateNumericStart(str, offset2) {
+      if (offset2 >= str.length) {
         return -1;
       }
-      if ((str.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
+      if ((str.charCodeAt(offset2) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
         this.state = EntityDecoderState.NumericHex;
         this.consumed += 1;
-        return this.stateNumericHex(str, offset + 1);
+        return this.stateNumericHex(str, offset2 + 1);
       }
       this.state = EntityDecoderState.NumericDecimal;
-      return this.stateNumericDecimal(str, offset);
+      return this.stateNumericDecimal(str, offset2);
     }
     addToNumericResult(str, start2, end2, base2) {
       if (start2 !== end2) {
@@ -7443,18 +7449,18 @@ ${ref}`,
      * @param offset The current offset.
      * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
      */
-    stateNumericHex(str, offset) {
-      const startIdx = offset;
-      while (offset < str.length) {
-        const char = str.charCodeAt(offset);
+    stateNumericHex(str, offset2) {
+      const startIdx = offset2;
+      while (offset2 < str.length) {
+        const char = str.charCodeAt(offset2);
         if (isNumber(char) || isHexadecimalCharacter(char)) {
-          offset += 1;
+          offset2 += 1;
         } else {
-          this.addToNumericResult(str, startIdx, offset, 16);
+          this.addToNumericResult(str, startIdx, offset2, 16);
           return this.emitNumericEntity(char, 3);
         }
       }
-      this.addToNumericResult(str, startIdx, offset, 16);
+      this.addToNumericResult(str, startIdx, offset2, 16);
       return -1;
     }
     /**
@@ -7466,18 +7472,18 @@ ${ref}`,
      * @param offset The current offset.
      * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
      */
-    stateNumericDecimal(str, offset) {
-      const startIdx = offset;
-      while (offset < str.length) {
-        const char = str.charCodeAt(offset);
+    stateNumericDecimal(str, offset2) {
+      const startIdx = offset2;
+      while (offset2 < str.length) {
+        const char = str.charCodeAt(offset2);
         if (isNumber(char)) {
-          offset += 1;
+          offset2 += 1;
         } else {
-          this.addToNumericResult(str, startIdx, offset, 10);
+          this.addToNumericResult(str, startIdx, offset2, 10);
           return this.emitNumericEntity(char, 2);
         }
       }
-      this.addToNumericResult(str, startIdx, offset, 10);
+      this.addToNumericResult(str, startIdx, offset2, 10);
       return -1;
     }
     /**
@@ -7522,12 +7528,12 @@ ${ref}`,
      * @param offset The current offset.
      * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
      */
-    stateNamedEntity(str, offset) {
+    stateNamedEntity(str, offset2) {
       const { decodeTree } = this;
       let current2 = decodeTree[this.treeIndex];
       let valueLength = (current2 & BinTrieFlags.VALUE_LENGTH) >> 14;
-      for (; offset < str.length; offset++, this.excess++) {
-        const char = str.charCodeAt(offset);
+      for (; offset2 < str.length; offset2++, this.excess++) {
+        const char = str.charCodeAt(offset2);
         this.treeIndex = determineBranch(decodeTree, current2, this.treeIndex + Math.max(1, valueLength), char);
         if (this.treeIndex < 0) {
           return this.result === 0 || // If we are parsing an attribute
@@ -7615,21 +7621,21 @@ ${ref}`,
     const decoder = new EntityDecoder(decodeTree, (str) => ret += fromCodePoint(str));
     return function decodeWithTrie(str, decodeMode) {
       let lastIndex = 0;
-      let offset = 0;
-      while ((offset = str.indexOf("&", offset)) >= 0) {
-        ret += str.slice(lastIndex, offset);
+      let offset2 = 0;
+      while ((offset2 = str.indexOf("&", offset2)) >= 0) {
+        ret += str.slice(lastIndex, offset2);
         decoder.startEntity(decodeMode);
         const len2 = decoder.write(
           str,
           // Skip the "&"
-          offset + 1
+          offset2 + 1
         );
         if (len2 < 0) {
-          lastIndex = offset + decoder.end();
+          lastIndex = offset2 + decoder.end();
           break;
         }
-        lastIndex = offset + len2;
-        offset = len2 === 0 ? lastIndex + 1 : lastIndex;
+        lastIndex = offset2 + len2;
+        offset2 = len2 === 0 ? lastIndex + 1 : lastIndex;
       }
       const result = ret + str.slice(lastIndex);
       ret = "";
@@ -8985,15 +8991,15 @@ ${ref}`,
     this.parentType = "root";
     this.level = 0;
     const s = this.src;
-    for (let start2 = 0, pos = 0, indent = 0, offset = 0, len2 = s.length, indent_found = false; pos < len2; pos++) {
+    for (let start2 = 0, pos = 0, indent = 0, offset2 = 0, len2 = s.length, indent_found = false; pos < len2; pos++) {
       const ch = s.charCodeAt(pos);
       if (!indent_found) {
         if (isSpace(ch)) {
           indent++;
           if (ch === 9) {
-            offset += 4 - offset % 4;
+            offset2 += 4 - offset2 % 4;
           } else {
-            offset++;
+            offset2++;
           }
           continue;
         } else {
@@ -9007,11 +9013,11 @@ ${ref}`,
         this.bMarks.push(start2);
         this.eMarks.push(pos);
         this.tShift.push(indent);
-        this.sCount.push(offset);
+        this.sCount.push(offset2);
         this.bsCount.push(0);
         indent_found = false;
         indent = 0;
-        offset = 0;
+        offset2 = 0;
         start2 = pos + 1;
       }
     }
@@ -9458,16 +9464,16 @@ ${ref}`,
         } else {
           spaceAfterMarker = false;
         }
-        let offset = initial;
+        let offset2 = initial;
         oldBMarks.push(state2.bMarks[nextLine]);
         state2.bMarks[nextLine] = pos;
         while (pos < max) {
           const ch = state2.src.charCodeAt(pos);
           if (isSpace(ch)) {
             if (ch === 9) {
-              offset += 4 - (offset + state2.bsCount[nextLine] + (adjustTab ? 1 : 0)) % 4;
+              offset2 += 4 - (offset2 + state2.bsCount[nextLine] + (adjustTab ? 1 : 0)) % 4;
             } else {
-              offset++;
+              offset2++;
             }
           } else {
             break;
@@ -9478,7 +9484,7 @@ ${ref}`,
         oldBSCount.push(state2.bsCount[nextLine]);
         state2.bsCount[nextLine] = state2.sCount[nextLine] + 1 + (spaceAfterMarker ? 1 : 0);
         oldSCount.push(state2.sCount[nextLine]);
-        state2.sCount[nextLine] = offset - initial;
+        state2.sCount[nextLine] = offset2 - initial;
         oldTShift.push(state2.tShift[nextLine]);
         state2.tShift[nextLine] = pos - state2.bMarks[nextLine];
         continue;
@@ -9683,13 +9689,13 @@ ${ref}`,
       pos = posAfterMarker;
       max = state2.eMarks[nextLine];
       const initial = state2.sCount[nextLine] + posAfterMarker - (state2.bMarks[nextLine] + state2.tShift[nextLine]);
-      let offset = initial;
+      let offset2 = initial;
       while (pos < max) {
         const ch = state2.src.charCodeAt(pos);
         if (ch === 9) {
-          offset += 4 - (offset + state2.bsCount[nextLine]) % 4;
+          offset2 += 4 - (offset2 + state2.bsCount[nextLine]) % 4;
         } else if (ch === 32) {
-          offset++;
+          offset2++;
         } else {
           break;
         }
@@ -9700,7 +9706,7 @@ ${ref}`,
       if (contentStart >= max) {
         indentAfterMarker = 1;
       } else {
-        indentAfterMarker = offset - initial;
+        indentAfterMarker = offset2 - initial;
       }
       if (indentAfterMarker > 4) {
         indentAfterMarker = 1;
@@ -9721,7 +9727,7 @@ ${ref}`,
       state2.blkIndent = indent;
       state2.tight = true;
       state2.tShift[nextLine] = contentStart - state2.bMarks[nextLine];
-      state2.sCount[nextLine] = offset;
+      state2.sCount[nextLine] = offset2;
       if (contentStart >= max && state2.isEmpty(nextLine + 1)) {
         state2.line = Math.min(state2.line + 2, endLine);
       } else {
@@ -15216,6 +15222,33 @@ ${listKey(projects)}`;
     };
   };
 
+  // src/panel/place.ts
+  var PLACE_TTL_MS = 30 * 6e4;
+  var offset = (v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 >= 0;
+  var parsePlace = (raw, now) => {
+    if (typeof raw !== "object" || raw === null) return null;
+    const { projectId, directory, x, y, anchor, at } = raw;
+    if (typeof projectId !== "string" || projectId === "" || !offset(x) || !offset(y) || !offset(at)) return null;
+    if (at > now || now - at > PLACE_TTL_MS) return null;
+    const a = typeof anchor === "object" && anchor !== null ? anchor : {};
+    return {
+      projectId,
+      directory: typeof directory === "string" ? directory : null,
+      x,
+      y,
+      anchor: typeof a.id === "string" && typeof a.top === "number" && Number.isFinite(a.top) ? { id: a.id, top: a.top } : null,
+      at
+    };
+  };
+  var anchorOf = (cards) => {
+    for (const c of cards) if (c.bottom > 0) return { id: c.id, top: c.top };
+    return null;
+  };
+  var scrollFor = (place, scrollY, topOf) => {
+    const top = place.anchor === null ? null : topOf(place.anchor.id);
+    return top === null || place.anchor === null ? place.y : Math.max(0, scrollY + top - place.anchor.top);
+  };
+
   // src/panel/sessionFocus.ts
   var tasksForSession = (sessionId, tasks, sessions, links = [], detached2 = /* @__PURE__ */ new Map()) => {
     const since = /* @__PURE__ */ new Map();
@@ -15709,6 +15742,53 @@ ${listKey(projects)}`;
     body: model.body,
     action: { label: model.action, onClick: onAction }
   }).dispose;
+
+  // src/panel/ui/placeKeeper.ts
+  var SAVE_MS = 200;
+  var SETTLE_MS2 = 3e3;
+  var createPlaceKeeper = (columns, deps) => {
+    let target = null;
+    let settle = null;
+    let saving = null;
+    const stop = () => {
+      target = null;
+    };
+    for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) window.addEventListener(type, stop, { capture: true, passive: true });
+    const store2 = () => {
+      saving = null;
+      const where = deps.where();
+      if (where === null || target !== null) return;
+      const cards = [...columns.querySelectorAll(".kb-card")].map((el7) => {
+        const { top, bottom } = el7.getBoundingClientRect();
+        return { id: el7.dataset.taskId ?? "", top, bottom };
+      });
+      deps.save({ ...where, x: Math.max(0, columns.scrollLeft), y: Math.max(0, window.scrollY), anchor: anchorOf(cards), at: Date.now() });
+    };
+    const onScroll = () => {
+      if (saving !== null) clearTimeout(saving);
+      saving = setTimeout(store2, SAVE_MS);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    columns.addEventListener("scroll", onScroll, { passive: true });
+    return {
+      restore: (place) => {
+        target = place;
+      },
+      drawn: () => {
+        const where = deps.where();
+        if (target === null || where === null) return;
+        if (where.projectId !== target.projectId) return stop();
+        settle ??= setTimeout(stop, SETTLE_MS2);
+        columns.scrollLeft = target.x;
+        const y = scrollFor(
+          target,
+          window.scrollY,
+          (id) => columns.querySelector(`.kb-card[data-task-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top ?? null
+        );
+        window.scrollTo(0, y);
+      }
+    };
+  };
 
   // src/panel/ui/sessionTasks.ts
   var openSessionTasks = (rows, onOpen) => {
@@ -17016,6 +17096,9 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
 :root[data-device-form-factor="phone"] .kb-modal { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
   padding-left: max(0.75rem, var(--kb-safe-left, 0px)); padding-right: max(0.75rem, var(--kb-safe-right, 0px)); }
 :root[data-device-form-factor="phone"] .kb-sheet { width: 100%; border-left: 0; padding-top: max(1rem, var(--kb-safe-top, 0px)); }
+/* The way back to the Board gets its own row above the title (ui/closeButton.ts). */
+.kb-sheet-head:has(> .kb-sheet-back) { flex-wrap: wrap; }
+.kb-sheet-back { order: -1; flex: 0 0 100%; margin: -0.5rem 0 0 -0.5rem; }
 :root[data-device-form-factor="tablet"] .kb-columns { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
 :root[data-device-form-factor="tablet"] .kb-column { scroll-snap-align: start; }
 @media (max-width: 600px) {
@@ -17209,6 +17292,8 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
     if (bulk !== null) bulkUi?.update(bulk.model(), boardTypes());
   };
   var shortcuts;
+  var places = null;
+  var leftPlace = null;
   var unsubscribeSessions = null;
   var generation = 0;
   var project = () => state.projects.find((p) => p.id === state.projectId) ?? null;
@@ -17388,6 +17473,7 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
       (task) => sourceBadge(task, view, sources)
     );
     selection2.rendered(layoutOf(shown));
+    places?.drawn();
     paintBulk();
     auditLinks();
     focusSession();
@@ -17624,7 +17710,17 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
     if (lookUp && lookUpHostProject() && current2 === null) return;
     if (current2 === null && !projectsSettled && follow.unknown(state.hostDirectory, state.projects)) return;
     const named = follow.recognised(state.hostDirectory, state.projects);
-    if (current2 === null && named === null && !lastProjectLoaded) return;
+    if (current2 === null && (named === null || places !== null) && !lastProjectLoaded) return;
+    if (current2 === null && leftPlace !== null) {
+      const left = leftPlace;
+      leftPlace = null;
+      if (left.directory === state.hostDirectory && state.projects.some((p) => p.id === left.projectId)) {
+        if (named?.id !== left.projectId) state.pinned = true;
+        places?.restore(left);
+        void selectProject(left.projectId);
+        return;
+      }
+    }
     if (named !== null) rememberProject(named.id);
     void selectProject(follow.choose(state.hostDirectory, state.projects, current2, lastProject)?.id ?? null);
   };
@@ -18112,8 +18208,13 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
   };
   var start = (ctx) => {
     injectStyles();
-    void store.loadLastProject().catch(() => null).then((id) => {
+    const keepPlace = ctx.features?.deviceStorage === true && onTouch();
+    void Promise.all([
+      store.loadLastProject().catch(() => null),
+      keepPlace ? host.storage.get(STORAGE_KEYS.place, { scope: "device" }).catch(() => null) : null
+    ]).then(([id, place]) => {
       lastProject ??= id;
+      leftPlace = parsePlace(place, Date.now());
       lastProjectLoaded = true;
       if (state.projects.length > 0) followHost();
     });
@@ -18165,6 +18266,13 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
       },
       onClearArchive: () => void clearArchive()
     });
+    if (keepPlace) {
+      places = createPlaceKeeper(board.columns, {
+        where: () => state.view === "board" && state.tasks !== null && state.projectId !== null ? { projectId: state.projectId, directory: state.hostDirectory } : null,
+        save: (place) => void host.storage.set(STORAGE_KEYS.place, place, { scope: "device" }).catch(() => {
+        })
+      });
+    }
     selection2 = createSelection(board.columns, {
       canFocus: () => !bulkLocked && shortcuts.context() === "board",
       onMarksChanged: (ids) => bulk?.selectionChanged(ids)
@@ -18316,11 +18424,12 @@ html { scroll-padding-bottom: calc(var(--kb-safe-bottom, 0px) + var(--kb-keyboar
     await host.openSurface(`plugin:${panelId(VARIANT)}`);
     return null;
   });
+  var onTouch = () => {
+    const pointer = document.documentElement.getAttribute("data-device-pointer");
+    return pointer === "coarse" || pointer !== "fine" && window.matchMedia("(pointer: coarse)").matches;
+  };
   keepPopupThroughKeyboard(window, {
-    touch: () => {
-      const pointer = document.documentElement.getAttribute("data-device-pointer");
-      return pointer === "coarse" || pointer !== "fine" && window.matchMedia("(pointer: coarse)").matches;
-    },
+    touch: onTouch,
     focused: () => document.activeElement
   });
   var mounted = false;

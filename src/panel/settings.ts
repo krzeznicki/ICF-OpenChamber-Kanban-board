@@ -320,6 +320,8 @@ export const STORAGE_KEYS = {
   detailSections: 'detail-sections',
   /** The project the board last showed by the host's directory or the user's pick (projectFollow.ts): a fresh board that cannot place its directory opens it. */
   lastProject: 'lastProject',
+  /** Device storage: where the Board was left on this phone or iPad (place.ts). */
+  place: 'place',
 } as const;
 
 /** Archived-session marks kept per project. */
